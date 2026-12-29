@@ -104,11 +104,19 @@ def _message(error: BaseException) -> str:
 def component_config_problems(component_class: type, config: Mapping | None) -> tuple[str, ...]:
     """What is wrong with `config` for `component_class`, by its
     ``config_schema`` (`parse_component_config`); nothing for a component
-    without one, which is handed its config as given."""
+    without one, which is handed its config as given. A value left to the
+    launch (`ask_at_launch`) is not known yet, so never wrong: the config is
+    checked without it (`_check_what_is_given`), and whole once a launch
+    gives it."""
+    from naavik.session.ask_at_launch import asked_in
+
     if component_class.config_schema is None:
         return ()
     try:
-        parse_component_config(component_class, config)
+        if next(asked_in(config), None) is None:
+            parse_component_config(component_class, config)
+        else:
+            _check_what_is_given(component_class, config)
     except (TypeError, ValueError) as error:
         return (_message(error),)
     return ()
@@ -124,6 +132,37 @@ def parse_component_config(
     is -- wrapped in the ``Invalid <name> config: ...`` shape the framework
     uses elsewhere.
     """
+    schema, arguments = _arguments(component_class, config)
+    try:
+        parsed = schema(**arguments)
+    except (TypeError, ValueError) as error:
+        raise type(error)(
+            f"Invalid {_name(component_class)} config: {error}"
+        ) from error
+    # After `__post_init__`, so a value both refuse keeps its own message;
+    # one only the annotation refuses is refused here.
+    _check_types(component_class, schema, arguments)
+    return parsed
+
+
+def _check_what_is_given(component_class: type, config: Mapping | None) -> None:
+    """As `parse_component_config` of a config that leaves values to its
+    launch: its keys, and each value holding nothing asked against its
+    field's annotation. What the schema says of the values together
+    (`__post_init__`) needs them all, so waits for the launch."""
+    from naavik.session.ask_at_launch import asked_in, is_asked
+
+    if is_asked(config):
+        return
+    schema, arguments = _arguments(component_class, config)
+    _check_types(component_class, schema,
+                 {key: value for key, value in arguments.items() if next(asked_in(value), None) is None})
+
+
+def _arguments(component_class: type, config: Mapping | None) -> tuple[type, dict[str, Any]]:
+    """The component's ``config_schema`` and what it is made with: `config`,
+    its keys checked (none unknown, none required left out), each value
+    coerced to its field."""
     schema = component_class.config_schema
     if schema is None or not is_dataclass(schema):
         raise TypeError(
@@ -171,20 +210,10 @@ def parse_component_config(
         )
 
     annotations = {field.name: field.type for field in fields(schema)}
-    arguments = {
+    return schema, {
         key: _coerce(value, annotations[key])
         for key, value in values.items()
     }
-    try:
-        parsed = schema(**arguments)
-    except (TypeError, ValueError) as error:
-        raise type(error)(
-            f"Invalid {_name(component_class)} config: {error}"
-        ) from error
-    # After `__post_init__`, so a value both refuse keeps its own message;
-    # one only the annotation refuses is refused here.
-    _check_types(component_class, schema, arguments)
-    return parsed
 
 
 def _enforces_types(component_class: type) -> bool:

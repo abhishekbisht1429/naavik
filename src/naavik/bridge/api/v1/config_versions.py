@@ -12,6 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 
 from naavik.bridge.api.model import ApiModel
+from naavik.bridge.api.v1.campaigns import FileMoveView
 from naavik.bridge.api.v1.configs import _root, writable_path
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
 from naavik.config_files import versions
@@ -40,6 +41,18 @@ class ConfigVersionView(FromDomain):
     restores: str | None = None
     #: A mission file's version: the launches made from here that ran it (newest first).
     launches: list[str] = []
+
+
+class SteppedView(ConfigVersionView):
+    """What an undo or redo recorded, and the files it moved (a rename
+    undone takes its file back), as a rename or move answers its own."""
+
+    moves: list[FileMoveView]
+
+    @classmethod
+    def of(cls, version: versions.Version) -> "SteppedView":
+        return cls(**ConfigVersionView.model_validate(version).model_dump(),
+                   moves=[FileMoveView(source=move.from_path, destination=move.to_path) for move in version.moved])
 
 
 class FileChangeView(FromDomain):
@@ -101,19 +114,19 @@ def difference(request: Request, version: str, kind: Kind, to: str | None = None
     return versions.difference(_root(request), kind, version, to=to, file=file)
 
 
-@router.post("/config-versions/undo", response_model=ConfigVersionView)
+@router.post("/config-versions/undo", response_model=SteppedView)
 def undo(body: Stepping, request: Request) -> Any:
     """Undo the newest change of the file (every file it wrote back as it
     was before); refused when one of them changed since."""
     root = _root(request)
-    return versions.undo(root, body.kind, body.file, may_write=lambda file: writable_path(file, root))
+    return SteppedView.of(versions.undo(root, body.kind, body.file, may_write=lambda file: writable_path(file, root)))
 
 
-@router.post("/config-versions/redo", response_model=ConfigVersionView)
+@router.post("/config-versions/redo", response_model=SteppedView)
 def redo(body: Stepping, request: Request) -> Any:
     """Redo the newest undone change of the file."""
     root = _root(request)
-    return versions.redo(root, body.kind, body.file, may_write=lambda file: writable_path(file, root))
+    return SteppedView.of(versions.redo(root, body.kind, body.file, may_write=lambda file: writable_path(file, root)))
 
 
 @router.post("/config-versions/restore", response_model=ConfigVersionView | None)

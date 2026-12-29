@@ -10,7 +10,8 @@ import { Box, Button, Group, RangeSlider, SegmentedControl, Stack, Text } from "
 import { type KeyboardEvent, type ReactNode, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { useKept } from "../../ui/kept";
-import { useHiddenLevels } from "./hiddenLevels";
+import { AddColumn } from "../../ui/AddColumn";
+import { useComparedLevels, useTreeColumns } from "./treeColumns";
 import "../../ui/tree/tree.css";
 import "./ExperimentTree.css";
 
@@ -163,9 +164,11 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   /** Fold the stretches of training between the checkpoints that matter (left out: all to scale). */
   fold?: Folding;
 }) {
-  // The columns the reader hid (a setting, in every tree) are split by no more: the tree is of the rest.
-  const hiding = useHiddenLevels(every);
-  const runs = hiding.runs;
+  // The columns the reader hid (a setting, in every tree) are split by no more, and any other setting of the runs may
+  // be split by too (read when asked for).
+  const others = useComparedLevels(every);
+  const chosen = useTreeColumns(every, others.levels);
+  const runs = chosen.runs;
   // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
   // was left, on this page or the launch's.
   const [order, setOrder] = useKept<string[]>(`tree-order:${runs.keptAs}`, []);
@@ -180,17 +183,19 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   const lockedWhy = useMemo(() => lockedBranches(root, locked), [root, locked]);
   const [kept, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root, (node) => lockedWhy.has(node.id)));
   const expanded = useMemo(() => new Set([...kept].filter((id) => !lockedWhy.has(id))), [kept, lockedWhy]);
-  // A column hidden or shown again (here, or in another tree): what was open stays open, whatever its value of it.
-  const hiddenNow = hiding.hidden.join("\u0000");
-  const split = useRef({ root, hidden: hiding.hidden });
+  // A column hidden, shown again (here, or in another tree) or added: what was open stays open, whatever its value of it.
+  const apart = [...chosen.hidden.map((level) => `hidden ${level}`), ...chosen.added.map((level) => `added ${level}`)];
+  const apartNow = apart.join("\u0000");
+  const split = useRef({ root, apart });
   useEffect(() => {
     const was = split.current;
-    split.current = { root, hidden: hiding.hidden };
-    const changed = [...was.hidden.filter((level) => !hiding.hidden.includes(level)), ...hiding.hidden.filter((level) => !was.hidden.includes(level))];
+    split.current = { root, apart };
+    const changed = [...was.apart.filter((each) => !apart.includes(each)), ...apart.filter((each) => !was.apart.includes(each))]
+      .map((each) => each.slice(each.indexOf(" ") + 1));
     if (changed.length > 0) setExpanded(reopened(was.root, kept, root, changed));
-    // Only when what is hidden changes: the tree before it is the one kept open.
-  }, [hiddenNow]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (hiddenNow === split.current.hidden.join("\u0000")) split.current = { root, hidden: hiding.hidden };
+    // Only when the columns change: the tree before it is the one kept open.
+  }, [apartNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (apartNow === split.current.apart.join("\u0000")) split.current = { root, apart };
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
   const placed = useAxis(runs, along, fold);
   const { kind, setKind, axis, setShown } = placed;
@@ -649,12 +654,15 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
         {order.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => reorder([])}>Default order</Button>}
-        {hiding.hidden.map((level) => (
+        {chosen.hidden.map((level) => (
           <Button key={level} size="compact-xs" variant="default" tt="none" aria-label={`Show the ${every.names.get(level) ?? level} column`}
-            title={`${level}: hidden in every tree. Click to split by it again`} onClick={() => hiding.show(level)}>
+            title={`${level}: hidden in every tree. Click to split by it again`} onClick={() => chosen.show(level)}>
             + {every.names.get(level) ?? level}
           </Button>
         ))}
+        <AddColumn offers={chosen.first} others={chosen.others} onAdd={chosen.show} label="Add a column" title="Add split" heading="Add split"
+          none="Every column is shown" onOpen={others.ask} more={others.reading} />
+        {others.reader}
         {(selecting || marks) && <DotLegend analysed={Boolean(selecting?.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable}
           others={!fold} selecting={Boolean(selecting)} marks={marks} />}
       </Group>
@@ -683,7 +691,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
               <rect x={Math.min(zoomBand.x0, zoomBand.x1)} y={2} width={Math.abs(zoomBand.x1 - zoomBand.x0)} height={HEADER - 4}
                 fill="var(--mantine-primary-color-light)" stroke="var(--mantine-primary-color-filled)" pointerEvents="none" />
             )}
-            <LevelHeadings headings={headings} drag={levelDrag} onMove={moveHeading} onRemove={hiding.hide}
+            <LevelHeadings headings={headings} drag={levelDrag} onMove={moveHeading} onRemove={chosen.hide}
               pointerX={(event) => event.clientX - (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect().left} />
             {/* each column's width: a handle after it (not while a heading is dragged over them) */}
             {!levelDrag.now && layout.levels.map((level, depth) => level !== null && (

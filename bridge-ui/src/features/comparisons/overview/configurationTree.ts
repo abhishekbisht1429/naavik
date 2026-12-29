@@ -2,9 +2,12 @@
  * launch page's tree (`experimentTree`) over every launch, a leaf per
  * configuration, a level per setting they differ in; the session file
  * first when there are several (its own settings then only where a recipe
- * changed them); a job and a recipe only when the reader adds them. Pure. */
+ * changed them). Only what ran: a session file as written that no experiment
+ * ran is where the mission ring starts from, not a configuration with values
+ * of its own (it may ask for some at launch). A job and a recipe only when the reader adds them. Pure. */
 
 import { experimentTree, jobAndRecipe, type TreeNode, type TreeRuns } from "../../launches/experimentTree";
+import { byRecipe, type OtherLevel, settingKey } from "../../launches/treeColumns";
 import { type Overview, overviewKey, settingNames, startNames } from "./overview";
 
 export const FILE_LEVEL = "session file";
@@ -113,12 +116,14 @@ export function offeredRunLevels(overview: Pick<Overview, "experiments" | "launc
     .map((experiment) => JSON.stringify(runValue(level, experiment, launches.get(experiment.launch), told) ?? null))).size > 1);
 }
 
-/** The configurations as the tree's runs (a run per configuration, its key its index): the settings they differ in,
+/** The configurations that ran as the tree's runs (a run per configuration, its key its index): the settings they differ in,
  * the session file when there are several, and the `added` levels (job, recipe). With a run level added (`told`:
  * what the page knows of the runs), a configuration with runs is a run per group of them that share those levels'
  * values (its key `<index>|<place>`; `parts`: the runs it stands for). */
 export function configurationRuns(overview: Overview, mission: string, added: readonly string[] = [], told: RunsTold = {}): ConfigurationRuns {
-  const several = overview.starts.length > 1;
+  const ran = overview.configurations.flatMap((configuration, index) => (configuration.experiments.length ? [index] : []));
+  const startOf = (index: number) => overview.configurations[index]!.start;
+  const several = new Set(ran.map(startOf)).size > 1;
   const settings = settingNames(overview.facts);
   const files = startNames(overview);
   const jobs = jobsAndRecipes(overview);
@@ -132,16 +137,16 @@ export function configurationRuns(overview: Overview, mission: string, added: re
   const parts = new Map<string, readonly number[]>();
   overview.facts.forEach((_, fact) => names.set(factLevel(fact), settings[fact]!));
   // With several session files, a setting they write apart is told by the file: a level only where a recipe changed
-  // it (two values among one file's configurations).
+  // it (from what the file writes, or two values among one file's configurations).
   const levels = overview.facts.flatMap((fact, index) => {
     if (!several || fact.common) return [index];
-    const changed = overview.starts.some((_, start) => new Set(overview.configurations
-      .flatMap((configuration, at) => (configuration.start === start ? [JSON.stringify(fact.values[at]?.value ?? null)] : []))).size > 1);
+    const changed = ran.some((at) => overview.configurations[at]!.changes.includes(index)) || overview.starts.some((_, start) => new Set(ran
+      .flatMap((at) => (startOf(at) === start ? [JSON.stringify(fact.values[at]?.value ?? null)] : []))).size > 1);
     return changed ? [index] : [];
   });
-  const runs = overview.configurations.flatMap((configuration, index) => {
+  const runs = ran.flatMap((index) => {
     const values = new Map<string, unknown>();
-    if (several) values.set(FILE_LEVEL, files[configuration.start]);
+    if (several) values.set(FILE_LEVEL, files[startOf(index)]);
     for (const fact of levels) {
       const value = overview.facts[fact]!.values[index];
       if (value?.present) values.set(factLevel(fact), value.value);
@@ -171,7 +176,7 @@ export function configurationRuns(overview: Overview, mission: string, added: re
   // A setting is hidden by the name the core gives it (`component:a.b`), as a launch's tree hides it; a job and a
   // recipe are the reader's to add here, and hidden by nothing else.
   const hiddenAs = new Map<string, string>([...ADDED_LEVELS, ...also.map((column) => column.level)].map((level) => [level, `mission:${level}`]));
-  overview.facts.forEach((fact, index) => hiddenAs.set(factLevel(index), `${fact.component ? `${fact.component}:` : ""}${fact.path.join(".")}`));
+  overview.facts.forEach((fact, index) => hiddenAs.set(factLevel(index), settingKey(fact)));
   // A tree of runs, or of several sides' runs (missions that vary different settings): every run has a place in
   // every column, one it has no value of too ("not set"), so each column is one level all the way down and has
   // its heading. (A mission's own configurations stay as they were: one with no value of a level skips it.)
@@ -182,6 +187,32 @@ export function configurationRuns(overview: Overview, mission: string, added: re
   // First, unless the reader orders them: the side, the launch, then the session file.
   const firstLevels = [...byRun.filter((level) => level === "side" || level === "launch"), ...(several ? [FILE_LEVEL] : [])];
   return { name: mission, runs, names, seeds: new Set(), keptAs: overviewKey(overview), firstLevels, hiddenAs, parts };
+}
+
+/** Every other setting of the configurations: what a recipe gave the same value everywhere (or a session file told
+ * apart by its name writes), what every configuration shares, and what comes with a component not all of them have. */
+export function otherLevels(overview: Overview): OtherLevel[] {
+  const shared = overview.shared;
+  const within = overview.within ?? [];
+  const names = settingNames([...overview.facts, ...shared, ...within]);
+  const ran = overview.configurations.flatMap((configuration, index) => (configuration.experiments.length ? [index] : []));
+  const has = new Map((overview.components ?? []).map((component) => [component.name, component.present]));
+  const keyOf = (fact: { component?: string | null; path: readonly string[]; source?: boolean }) => `${fact.source ? "source " : ""}${settingKey(fact)}`;
+  const facts = overview.facts.map((fact, index): OtherLevel => ({
+    level: factLevel(index), key: keyOf(fact), name: names[index]!,
+    varied: new Set(ran.map((at) => JSON.stringify(fact.values[at]?.value ?? null))).size > 1,
+    overridden: ran.some((at) => overview.configurations[at]!.changes.includes(index) || byRecipe(fact.values[at]?.origin)),
+    of: (run) => { const value = fact.values[configurationOf(run)]; return value?.present ? value.value : undefined; },
+  }));
+  const same = [...shared, ...within].map((fact, index): OtherLevel => {
+    const present = index < shared.length || !fact.component ? null : has.get(fact.component) ?? null;
+    const key = keyOf(fact);
+    return {
+      level: key, key, name: names[overview.facts.length + index]!, varied: false, overridden: byRecipe(fact.origin),
+      of: (run) => (fact.present && (present === null || present[configurationOf(run)]) ? fact.value : undefined),
+    };
+  });
+  return [...facts, ...same];
 }
 
 /** The tree of the configurations, its levels in `order` (none: the session file, then fewest values first). */

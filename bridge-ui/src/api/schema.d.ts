@@ -9694,6 +9694,43 @@ export interface components {
             seconds: number | null;
         };
         /**
+         * SteppedView
+         * @description What an undo or redo recorded, and the files it moved (a rename
+         *     undone takes its file back), as a rename or move answers its own.
+         */
+        SteppedView: {
+            /** Id */
+            id: string;
+            /** Parent */
+            parent: string | null;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /** Origin */
+            origin: string;
+            /** Summary */
+            summary: string;
+            /** Files */
+            files: string[];
+            /** About */
+            about: string[];
+            /** Undoes */
+            undoes: string | null;
+            /** Redoes */
+            redoes: string | null;
+            /** Restores */
+            restores: string | null;
+            /**
+             * Launches
+             * @default []
+             */
+            launches: string[];
+            /** Moves */
+            moves: components["schemas"]["FileMoveView"][];
+        };
+        /**
          * Stepping
          * @description Undo or redo the newest change of `file` in its `kind` history.
          */
@@ -14328,7 +14365,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConfigVersionView"];
+                    "application/json": components["schemas"]["SteppedView"];
                 };
             };
             /** @description an error, in the one shape */
@@ -14361,7 +14398,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConfigVersionView"];
+                    "application/json": components["schemas"]["SteppedView"];
                 };
             };
             /** @description an error, in the one shape */

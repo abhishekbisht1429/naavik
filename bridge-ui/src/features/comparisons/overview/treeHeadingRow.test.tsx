@@ -168,44 +168,68 @@ test("the scores held at the right say a row's score and its short name alone, h
   said();
 });
 
-test("a leaf's mark is part of the tree, its branch ending in it, however many columns there are and wherever they are scrolled to", async () => {
+test("each branch ends in its leaf's ring, at the left edge of the scores, however many columns there are, scrolled or zoomed", async () => {
   renderOverviewAt(`/missions/${MISSION_PATH}`);
   fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
   const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
   const tree = within(drawing);
   const scroller = drawing.closest(".tree-scroller")!;
   const leaves = () => tree.getAllByRole("button", { name: /^[AB]\d / });
+  type Shown = { k: number; x: number; y: number };
+  const transform = (element: Element): Shown => {
+    const [, x, y, k] = /^translate\((\S+?),(\S+?)\)(?: scale\((\S+)\))?$/.exec(element.getAttribute("transform") ?? "")!;
+    return { k: Number(k ?? 1), x: Number(x), y: Number(y) };
+  };
+  const zoomed = drawing.querySelector(":scope > g")!;
+  /** A point of the drawing as it is shown, moved by each `transform` round it. */
+  const point = (element: Element, x: number, y: number): [number, number] => {
+    for (let each: Element | null = element; each && each !== drawing; each = each.parentElement) {
+      if (each.hasAttribute("transform")) { const { k, x: dx, y: dy } = transform(each); [x, y] = [x * k + dx, y * k + dy]; }
+    }
+    return [Math.round(x), Math.round(y)];
+  };
+  const edge = () => Number([...drawing.querySelectorAll("[data-held-ground]")].map((each) => each.getAttribute("x")).find((each) => each !== "0"));
   const joined = () => {
-    // Where each line of the tree ends: a branch at its node, a row that ended sooner at the last column.
-    const ends = new Set([
-      ...[...drawing.querySelectorAll("path")].flatMap((path) => /^M\S+ C\S+ \S+ (\S+)$/.exec(path.getAttribute("d") ?? "")?.[1] ?? []),
-      ...[...drawing.querySelectorAll("line")].map((line) => `${line.getAttribute("x2")},${line.getAttribute("y2")}`),
-    ]);
+    // Where each line of the tree starts and ends, as shown.
+    const lines = [
+      ...[...drawing.querySelectorAll("path")].flatMap((path) => {
+        const [, x0, y0, x1, y1] = /^M(\S+),(\S+) C\S+ \S+ (\S+),(\S+)$/.exec(path.getAttribute("d") ?? "") ?? [];
+        return x0 === undefined ? [] : [[point(path, Number(x0), Number(y0)), point(path, Number(x1), Number(y1))] as const];
+      }),
+      ...[...drawing.querySelectorAll("line")].map((line) => {
+        const at = (name: string) => Number(line.getAttribute(name));
+        return [point(line, at("x1"), at("y1")), point(line, at("x2"), at("y2"))] as const;
+      }),
+    ];
     expect(leaves().length).toBeGreaterThan(0);
     for (const leaf of leaves()) {
       const mark = leaf.querySelector("circle")!;
-      expect(ends).toContain(`${mark.getAttribute("cx")},${mark.getAttribute("cy")}`);
-      // Moved with the branches, never held apart from them.
-      expect(leaf.closest("[data-hold-x]")).toBeNull();
+      const ring = point(mark, Number(mark.getAttribute("cx")), Number(mark.getAttribute("cy")));
+      expect(ring[0]).toBe(edge());
+      expect(lines.map(([, end]) => String(end))).toContain(String(ring));
     }
+    // Nothing of the tree is past the rings: no branch is cut where the scores begin.
+    for (const [start, end] of lines) expect(Math.max(start[0], end[0])).toBeLessThanOrEqual(edge());
   };
   joined();
+  expect(drawing.querySelectorAll("[data-folded]")).toHaveLength(0);
   await widened(scroller);
   joined();
+  expect(transform(zoomed).x).toBeLessThan(0);                           // shown from its rings' end
+  expect(drawing.querySelectorAll("[data-folded]")).toHaveLength(0);
 
-  // More columns than fit: it is shown from its leaves' end, each mark just before its scores; no mark under them.
-  const zoomed = drawing.querySelector(":scope > g")!;
-  const across = () => Number(/^translate\((-?[\d.]+),/.exec(zoomed.getAttribute("transform")!)![1]);
-  const mark = Number(leaves()[0]!.querySelector("circle")!.getAttribute("cx"));
-  const track = Number(tree.getByLabelText(/^Scores: /).querySelector("text")!.getAttribute("x"));
-  expect(across()).toBeLessThan(0);
-  expect(mark + across()).toBeLessThan(track - 10);
-
-  // Scrolled back to the root, the marks move with their branches.
+  // Scrolled back to the root: the columns past the rings fold up before them, each still on its own line.
   scroller.scrollLeft = 0;
   fireEvent.scroll(scroller);
-  await waitFor(() => expect(across()).toBe(0));
+  await waitFor(() => expect(transform(zoomed).x).toBe(0));
+  expect(drawing.querySelectorAll(".tree-node[data-folded]").length).toBeGreaterThan(0);
   joined();
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(transform(zoomed).k).toBeGreaterThan(1);
+  joined();
+  fireEvent.click(screen.getByRole("button", { name: "Fit the whole" }));
+  joined();
+  expect(drawing.querySelectorAll("[data-folded]")).toHaveLength(0);
 
   // A leaf clicked selects its configuration.
   const leaf = leaves()[0]!;

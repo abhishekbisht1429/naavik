@@ -6965,7 +6965,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConfigVersionView"
+                  "$ref": "#/components/schemas/SteppedView"
                 }
               }
             }
@@ -7007,7 +7007,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConfigVersionView"
+                  "$ref": "#/components/schemas/SteppedView"
                 }
               }
             }
@@ -29528,6 +29528,117 @@
         ],
         "title": "StepStageProgress",
         "description": "A stage from the step's plan, with evidence from its latest execution."
+      },
+      "SteppedView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Time"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "about": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "About"
+          },
+          "undoes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undoes"
+          },
+          "redoes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redoes"
+          },
+          "restores": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restores"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches",
+            "default": []
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/FileMoveView"
+            },
+            "type": "array",
+            "title": "Moves"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "parent",
+          "time",
+          "origin",
+          "summary",
+          "files",
+          "about",
+          "undoes",
+          "redoes",
+          "restores",
+          "launches",
+          "moves"
+        ],
+        "title": "SteppedView",
+        "description": "What an undo or redo recorded, and the files it moved (a rename\nundone takes its file back), as a rename or move answers its own."
       },
       "Stepping": {
         "properties": {

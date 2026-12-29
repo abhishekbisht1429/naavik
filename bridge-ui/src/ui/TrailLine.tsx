@@ -1,5 +1,5 @@
-/** A trail (`trail.ts`) as a line: its pages in order, the one showing in
- * bold, those after it dimmed. Pages that do not fit fold into a "…" menu
+/** A trail (`trail.ts`) as a line: its pages in order, the one showing,
+ * the last, in bold. Pages that do not fit fold into a "…" menu
  * each stretch of them; the one showing, the one before it and the first are
  * the last to fold. It only draws: where a page is gone to is its caller's.
  * Each is a link, so with Cmd or Ctrl held it opens in a tab of its own. */
@@ -77,8 +77,7 @@ export function TrailLine({ pages, at, scrolled = false, onGo }: { pages: TrailP
               : part.index === at
                 ? <Text size="xs" fw={700} truncate maw={NAME} title={part.title} aria-current="page">{part.name}</Text>
                 : (
-                  <Anchor href={part.href} size="xs" c="dimmed" truncate maw={NAME} title={part.title} data-later={part.index > at || undefined}
-                    style={part.index > at ? { opacity: 0.55 } : undefined} {...opensHere(() => onGo(part.href))}>
+                  <Anchor href={part.href} size="xs" c="dimmed" truncate maw={NAME} title={part.title} {...opensHere(() => onGo(part.href))}>
                     {part.name}
                   </Anchor>
                 )}

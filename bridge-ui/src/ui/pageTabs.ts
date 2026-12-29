@@ -3,7 +3,7 @@
  * Kept per browser (`localStorage`), like the tool windows' layout; only
  * addresses are kept, never what a page holds. */
 
-import { begunWith, readTrail, type Trail, trailFrom, visited } from "./trail";
+import { begunWith, readdressed as trailReaddressed, readTrail, type Trail, trailFrom, visited } from "./trail";
 
 export interface PageTab {
   id: string;
@@ -202,6 +202,21 @@ export function begun(
     tabs: state.tabs.map((tab) =>
       tab.id === id ? withTrail(tab, begunWith(trailOf(tab), above)) : tab,
     ),
+  };
+}
+
+/** The tabs with every page at the address `to` gives it, in the open tabs' trails and in those of the tabs closed
+ * last: what files moved, renamed or deleted (null: gone) leave of them. A page gone goes off the trails, but where a
+ * tab shows it (it says so itself); a tab with unsaved changes (`unsaved`: their ids) stays at its page. */
+export function readdressed(state: PageTabState, to: (href: string) => string | null, unsaved: ReadonlySet<string> = new Set()): PageTabState {
+  const moved = (tab: PageTab, held = false): PageTab => {
+    const trail = trailReaddressed(trailOf(tab), held ? (href) => (href === tab.href ? href : to(href)) : to);
+    return withTrail(tab, trail);
+  };
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => moved(tab, unsaved.has(tab.id))),
+    ...(state.closed ? { closed: state.closed.map((each) => ({ ...each, tab: moved(each.tab) })) } : {}),
   };
 }
 

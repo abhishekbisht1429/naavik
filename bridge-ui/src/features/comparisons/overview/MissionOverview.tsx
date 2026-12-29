@@ -391,7 +391,8 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
               data={[{ value: "tree", label: "Tree" }, { value: "graph", label: "Graph" }]} />
           </div>
           {picking && <PickTray picking={picking.on} hint="click a configuration to pick it" onDone={() => setPickingOn(false)} />}
-          <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates} />
+          <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates}
+            notRun={view === "graph"} />
           {sides.read && <SidesKey read={sides.read} view={view} />}
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}

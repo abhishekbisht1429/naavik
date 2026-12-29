@@ -267,7 +267,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   const remove = (
     <DeleteButton targets={{ launches: [mission] }} label={`launch ${mission}`} withText
       disabled={active ? "It is still running: cancel it first" : null}
-      onDeleted={() => void navigate({ to: "/launches" })} />
+      onDeleted={() => void navigate({ to: "/launches", replace: true })} />
   );
   const restart = (
     <OperationAction kind="resume" request={{ mission, ...stoppedOnes, restart: true }} label="Resume or restart" size="xs"

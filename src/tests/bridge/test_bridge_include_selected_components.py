@@ -68,6 +68,23 @@ def test_a_component_taken_from_a_shared_file_stops_being_taken_from_it(api, rep
     assert written["checkpointer"] == {"checkpoint_every": 10}
 
 
+def test_a_component_listed_under_its_group_is_taken_out_by_the_name_its_view_gives(api, repository):
+    (repository / "shared-components/hooks.yaml").write_text(
+        "hooks:\n  checkpointer: {checkpoint_every: 10}\n  data_recorder: {scalars: {call_every: 3}}\n")
+    (repository / "configs" / "a.yaml").write_text(
+        "includes: [../shared-components/hooks.yaml]\n" + SETTINGS + "hooks:\n  timer: {call_every: 4}\n")
+    listed = {item["instance"]: item["path"] for item in api.get("/api/v1/configs/configs/a.yaml").json()["components"]}
+    assert listed["checkpointer"] == ["hooks", "checkpointer"]
+
+    saved = api.post("/api/v1/session-edits", json={
+        **_started(api, "configs/a.yaml"), "changes": [{"kind": "stop_taking_component", "entry": "checkpointer"}]})
+
+    assert saved.status_code == 201, saved.text
+    written = yaml.safe_load((repository / "configs/a.yaml").read_text())
+    assert written["includes"] == [{"file": "../shared-components/hooks.yaml", "components": ["data_recorder"]}]
+    assert written["hooks"] == {"timer": {"call_every": 4}, "checkpointer": {"checkpoint_every": 10}}
+
+
 @pytest.mark.parametrize("whole_first", [True, False])
 def test_saving_a_draft_preserves_both_include_forms(api, repository, whole_first):
     (repository / "shared-components/timer.yaml").write_text("timer: {call_every: 4}\n")

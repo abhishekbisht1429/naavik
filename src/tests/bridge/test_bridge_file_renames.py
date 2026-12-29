@@ -78,3 +78,31 @@ def test_a_rename_without_history_is_refused(api, repository):
 
 def test_a_path_outside_the_repository_is_refused(api, repository):
     assert api.post("/api/v1/file-renames/plan", json={"path": "../outside.yaml", "name": "b"}).status_code == 403
+
+
+def test_undoing_and_redoing_a_rename_say_where_its_file_went(api, repository):
+    api.post("/api/v1/file-renames", json={"path": "configs/a.yaml", "name": "b"})
+    step = {"kind": "session-configs", "file": "configs/b.yaml"}
+
+    undone = api.post("/api/v1/config-versions/undo", json=step)
+
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["moves"] == [{"source": "configs/b.yaml", "destination": "configs/a.yaml"}]
+    assert (repository / "configs/a.yaml").exists() and not (repository / "configs/b.yaml").exists()
+
+    redone = api.post("/api/v1/config-versions/redo", json={**step, "file": "configs/a.yaml"}).json()
+
+    assert redone["moves"] == [{"source": "configs/a.yaml", "destination": "configs/b.yaml"}]
+
+
+def test_undoing_an_edit_moves_nothing(api, repository):
+    text = SESSION.replace("rng_seed: 0", "rng_seed: 1")
+    api.post("/api/v1/file-renames", json={"path": "configs/a.yaml", "name": "b"})
+    api.post("/api/v1/config-versions/undo", json={"kind": "session-configs", "file": "configs/b.yaml"})
+    (repository / "configs/a.yaml").write_text(text)
+    first = api.get("/api/v1/config-versions", params={"kind": "session-configs", "file": "configs/a.yaml"}).json()[-1]
+    api.post("/api/v1/config-versions/restore", json={"kind": "session-configs", "version": first["id"], "files": ["configs/a.yaml"]})
+
+    undone = api.post("/api/v1/config-versions/undo", json={"kind": "session-configs", "file": "configs/a.yaml"}).json()
+
+    assert undone["moves"] == [] and "rng_seed: 1" in (repository / "configs/a.yaml").read_text()

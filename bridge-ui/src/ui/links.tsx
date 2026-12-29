@@ -83,7 +83,7 @@ export const BackLink: LinkComponent<typeof MantineBackButton> = (props) => {
   if (!back) return <LinkedBackButton {...look} {...props} />;
   const { children: _, parentNamed, ...link } = props as typeof props & { parentNamed?: boolean };
   const parent = router.buildLocation(link as never).href;
-  const toTrail = <GoTo href={back.href} glyph="back">Back to {back.name}</GoTo>;
+  const toTrail = <GoTo href={back.href} glyph="back" here>Back to {back.name}</GoTo>;
   if (parentNamed || pathOf(parent) === pathOf(back.href)) return toTrail;
   return (
     <Group gap={4}>
@@ -93,11 +93,13 @@ export const BackLink: LinkComponent<typeof MantineBackButton> = (props) => {
   );
 };
 
-/** A back link's button to a page given by its address, shown in the tab as a link to it would be. */
-function GoTo({ href, glyph, children }: { href: string; glyph: "back" | "up"; children: ReactNode }) {
+/** A back link's button to a page given by its address, shown in the tab as a link to it would be; `here`: always in
+ * this tab, also when the page is open in another (as a click on the trail). */
+function GoTo({ href, glyph, here = false, children }: { href: string; glyph: "back" | "up"; here?: boolean; children: ReactNode }) {
   const router = useRouter();
   return (
     <Button component="a" href={href} variant="subtle" size="compact-xs" w="fit-content" leftSection={<ActionGlyph action={glyph} />}
+      data-opens-here={here ? "" : undefined}
       onClick={(event: MouseEvent) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();

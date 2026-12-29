@@ -62,15 +62,14 @@ const trail = () => [...screen.getByRole("navigation", { name: "Trail" }).queryS
   .map((item) => (item.getAttribute("aria-current") ? `[${item.textContent}]` : item.textContent));
 const tabs = () => within(screen.getByRole("tablist", { name: "Pages" })).getAllByRole("tab").map((tab) => tab.textContent);
 
-test("following links grows the trail; a page on it is gone back to, the later ones staying until another is opened", async () => {
+test("following links grows the trail; a page on it is gone back to, the later ones coming off", async () => {
   const { router } = renderAt("/campaigns");
   await waitFor(() => expect(trail()).toEqual(["[Campaigns]"]));
   fireEvent.click(await screen.findByRole("link", { name: "vit" }));
   await waitFor(() => expect(trail()).toEqual(["Campaigns", "[Campaign vit]"]));
 
   fireEvent.click(line().getByRole("link", { name: "Campaigns" }));
-  await waitFor(() => expect(trail()).toEqual(["[Campaigns]", "Campaign vit"]));
-  expect(line().getByRole("link", { name: "Campaign vit" }).hasAttribute("data-later")).toBe(true);
+  await waitFor(() => expect(trail()).toEqual(["[Campaigns]"]));
   router.history.back();
   await waitFor(() => expect(trail()).toEqual(["Campaigns", "[Campaign vit]"]));
   expect(tabs()).toEqual(["Campaign · vit"]);
@@ -81,7 +80,7 @@ test("a launch opened on its own starts under its mission and campaign", async (
   await waitFor(() => expect(trail()).toEqual(["Campaign vit", "Mission sweep", `[Launch ${at(TRAINING)}]`]));
   fireEvent.click(line().getByRole("link", { name: "Mission sweep" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/missions/${SWEEP}`));
-  expect(trail()).toEqual(["Campaign vit", "[Mission sweep]", `Launch ${at(TRAINING)}`]);
+  expect(trail()).toEqual(["Campaign vit", "[Mission sweep]"]);
   expect(tabs()).toHaveLength(1);
 });
 
@@ -105,7 +104,7 @@ test("a page of the trail opens in its tab also when open in another, and with C
   expect(trail()).toEqual(["[Campaigns]"]);
   fireEvent.click(screen.getAllByRole("tab")[0]!);
   fireEvent.click(await waitFor(() => line().getByRole("link", { name: "Campaigns" })));
-  await waitFor(() => expect(trail()).toEqual(["[Campaigns]", "Campaign vit"]));
+  await waitFor(() => expect(trail()).toEqual(["[Campaigns]"]));
   expect(tabs()).toEqual(["Campaigns", "Campaigns"]);
 });
 

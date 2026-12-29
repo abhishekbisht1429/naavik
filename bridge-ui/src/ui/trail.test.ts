@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { begun, closed, closedAll, closedOthers, navigated, opened, readTabs, reopened, saveTabs, trailOf } from "./pageTabs";
-import { begunWith, LONGEST_TRAIL, readTrail, type Trail, trailFrom, visited } from "./trail";
+import { begunWith, LONGEST_TRAIL, readdressed, readTrail, type Trail, trailFrom, visited } from "./trail";
 import { shownIn } from "./TrailLine";
 
 const through = (...hrefs: string[]) => hrefs.slice(1).reduce<Trail>((trail, href) => visited(trail, href), trailFrom(hrefs[0]!));
@@ -13,10 +13,10 @@ describe("a trail", () => {
     expect(through("/", "/missions/m", "/launches/l")).toEqual({ pages: ["/", "/missions/m", "/launches/l"], at: 2 });
   });
 
-  it("goes back to a page on it, those after staying until another is opened", () => {
+  it("goes back to a page on it, those after it coming off", () => {
     const back = through("/", "/missions/m", "/launches/l", "/missions/m");
-    expect(back).toEqual({ pages: ["/", "/missions/m", "/launches/l"], at: 1 });
-    expect(visited(back, "/launches/l").at).toBe(2);
+    expect(back).toEqual({ pages: ["/", "/missions/m"], at: 1 });
+    expect(visited(back, "/launches/l")).toEqual({ pages: ["/", "/missions/m", "/launches/l"], at: 2 });
     expect(visited(back, "/sessions/s")).toEqual({ pages: ["/", "/missions/m", "/sessions/s"], at: 2 });
   });
 
@@ -29,6 +29,21 @@ describe("a trail", () => {
     const trail = through("/sessions/s", "/missions/new?from=s");
     expect(visited(trail, "/missions/m", true)).toEqual({ pages: ["/sessions/s", "/missions/m"], at: 1 });
     expect(visited(trail, "/sessions/s", true)).toEqual({ pages: ["/sessions/s"], at: 0 });
+  });
+
+  it("follows its files moved: once each, at their new addresses, without those gone", () => {
+    const to = (href: string) => (href.startsWith("/sessions/old") ? href.replace("old", "new") : href === "/launches/gone" ? null : href);
+    expect(readdressed(through("/sessions/old?focus=a", "/launches/gone", "/missions/m"), to))
+      .toEqual({ pages: ["/sessions/new?focus=a", "/missions/m"], at: 1 });
+    // One already on it at the new address: the page is on it once.
+    expect(readdressed(through("/", "/sessions/new", "/missions/m", "/sessions/old"), to)).toEqual({ pages: ["/", "/sessions/new"], at: 1 });
+    // The page showing says itself that it is gone.
+    expect(readdressed(through("/", "/launches/gone"), to)).toEqual({ pages: ["/", "/launches/gone"], at: 1 });
+  });
+
+  it("kept when later pages stayed on it is read without them", () => {
+    expect(readTrail({ pages: ["/", "/missions/m", "/launches/l"], at: 1, begun: true }, "/missions/m"))
+      .toEqual({ pages: ["/", "/missions/m"], at: 1, begun: true });
   });
 
   it("begins with what its first page belongs to, but for what is on it", () => {

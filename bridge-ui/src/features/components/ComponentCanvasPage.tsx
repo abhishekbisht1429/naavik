@@ -212,10 +212,10 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
           <Group gap={6} wrap="nowrap">
             <Title order={3}>{fileName(view.path)}</Title>
             <RenameFile path={view.path} disabled={overrides.length > 0 ? "Save or discard the changes first" : editable ? null : "Waiting for the save to finish"}
-              onRenamed={(path) => void navigate({ to: "/component-files/$", params: { _splat: path } })} />
+              onRenamed={(path) => void navigate({ to: "/component-files/$", params: { _splat: path }, replace: true })} />
             <DeleteButton targets={{ files: [view.path] }} label={fileName(view.path)}
               disabled={overrides.length > 0 ? "Save or discard the changes first" : editable ? null : "Waiting for the save to finish"}
-              onDeleted={() => void navigate({ to: "/components" })} />
+              onDeleted={() => void navigate({ to: "/components", replace: true })} />
           </Group>
           <Group gap="xs">
             <Text size="xs" c="dimmed" ff="monospace">{view.path}</Text>

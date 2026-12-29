@@ -482,11 +482,9 @@ def plan_shared_component_edit(
     one's session type and components package (it checks when it does for
     one of them; a session that cannot use it says so in its own check), and
     with `session_type` and `components_package` only when none uses it.
-    A component holding a value asked at launch (`ask_at_launch`) is left to
-    the launch's check, as a session's check leaves it: its own code is not
-    asked about a value it does not have yet."""
+    A value asked at launch (`ask_at_launch`) is no problem of the
+    component's, as a session's check has it (`component_config_problems`)."""
     from naavik.components.config import parse_session_config
-    from naavik.session.ask_at_launch import asked_in
     from naavik.config_files.edits import resolve_or_refuse
     from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 
@@ -518,8 +516,6 @@ def plan_shared_component_edit(
                 framework.with_entry({}, instance, framework.component_entry_of(resolved.session, instance)),
                 session_type=kind,
             ).components[instance]
-            if next(asked_in(selected.config), None) is not None:
-                return ()
             return check_component(framework.registered_name_of(instance), selected.config,
                                    session_type=kind, components_package=package)
         except (TypeError, ValueError) as error:

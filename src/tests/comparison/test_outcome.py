@@ -366,3 +366,17 @@ def test_a_verdict_read_no_further_than_a_step_says_who_was_ahead_then(tmp_path)
     assert (then.verdict, then.better, then.step) == (BETTER, 0, 100)
     # A step past every run's end reads them at their ends.
     assert read.verdict(0, 1, upto=1000) == at_the_end
+
+
+def test_a_value_a_session_file_leaves_to_its_launch_is_none_of_a_settings_values(tmp_path):
+    asks = session()
+    asks["sessions"][0]["resources"]["optimizer"]["optimizer"]["kwargs"]["lr"] = "ask_at_launch"
+    _, graph, (slow, fast) = swept(tmp_path, [0.001, 0.003], [1, 2], config=asks)
+
+    found = scored(graph, runs_of(graph, {slow: [0.50, 0.52], fast: [0.70, 0.72]}), ACC)
+
+    # The file as written is where they start from, no configuration that was tried.
+    (start,) = graph.starts
+    assert graph.nodes[start.node].experiments == ()
+    (rate,) = found.effects
+    assert [(value.value, value.configurations) for value in rate.values] == [(0.001, (slow,)), (0.003, (fast,))]
