@@ -987,6 +987,49 @@ def activates(component_name: str):
     return wrapper
 
 
+def configuration_schema(schema: type):
+    """Declare the dataclass a component's configuration is parsed into.
+
+    The same declaration as ``config_schema = schema`` in the class body::
+
+        @resource("text_encoder")
+        @configuration_schema(EncoderConfig)
+        class TextEncoder(ModuleResource):
+            ...
+
+    The parsed configuration is ``self._cfg``. A subclass inherits the
+    schema, and may be given its own. Refused where the class is defined:
+    a schema that is not a dataclass or has a field named like a component's
+    wiring key, and a class whose body sets ``config_schema`` too.
+    """
+    # Imported here: `config_schema` is otherwise needed only to parse.
+    from naavik.components.config_schema import check_schema
+
+    if isinstance(schema, type) and issubclass(schema, Component):
+        raise TypeError(
+            "@configuration_schema takes the configuration's dataclass: "
+            f"@configuration_schema(MyConfig) above class {schema.__name__}"
+        )
+
+    def decorate(cls):
+        if not isinstance(cls, type) or not issubclass(cls, _COMPONENT_TYPES):
+            name = getattr(cls, "__name__", repr(cls))
+            raise TypeError(
+                "@configuration_schema can only be applied to "
+                f"{_CATEGORY_NAMES} subclasses. '{name}' is none of them."
+            )
+        if vars(cls).get("config_schema") is not None:
+            raise TypeError(
+                f"{cls.__name__} is given a configuration schema twice: "
+                "keep either @configuration_schema or config_schema in the class"
+            )
+        check_schema(cls, schema)
+        cls.config_schema = schema
+        return cls
+
+    return decorate
+
+
 def singleton(cls):
     """Mark a component a session may hold only one instance of.
 

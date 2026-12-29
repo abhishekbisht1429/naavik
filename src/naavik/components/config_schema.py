@@ -1,6 +1,7 @@
 """Uniform configuration parsing for components that opt in.
 
-A component sets ``config_schema`` to a dataclass; its fields validate the
+A component sets ``config_schema`` to a dataclass (in its class, or with
+``@configuration_schema``); its fields validate the
 *shape* of the configuration -- which keys are required, which are accepted,
 and what they are coerced to -- while ``__post_init__`` validates *meaning*,
 such as a head count dividing an embedding width.
@@ -96,6 +97,18 @@ def _check_no_reserved_fields(component_class: type, schema: type) -> None:
         )
 
 
+def check_schema(component_class: type, schema: Any) -> None:
+    """Refuse (``TypeError``) a ``config_schema`` no configuration of
+    `component_class` could be parsed into: one that is not a dataclass, or
+    that has a field the component would never be given."""
+    if not isinstance(schema, type) or not is_dataclass(schema):
+        raise TypeError(
+            f"{_name(component_class)} config_schema must be a dataclass; "
+            f"got {schema!r}"
+        )
+    _check_no_reserved_fields(component_class, schema)
+
+
 def _message(error: BaseException) -> str:
     """An error as a problem's text (its type, when it says nothing)."""
     return f"{type(error).__name__}: {error}" if not str(error) else str(error)
@@ -164,13 +177,7 @@ def _arguments(component_class: type, config: Mapping | None) -> tuple[type, dic
     its keys checked (none unknown, none required left out), each value
     coerced to its field."""
     schema = component_class.config_schema
-    if schema is None or not is_dataclass(schema):
-        raise TypeError(
-            f"{_name(component_class)} config_schema must be a dataclass; "
-            f"got {schema!r}"
-        )
-
-    _check_no_reserved_fields(component_class, schema)
+    check_schema(component_class, schema)
 
     if config is None:
         config = {}
