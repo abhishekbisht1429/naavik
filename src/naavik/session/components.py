@@ -21,6 +21,7 @@ from naavik.components.base import (
     _DEPENDENCIES_KEYWORD,
     _give_prerequisites,
     _given_prerequisites,
+    constructor_takes_config,
 )
 from naavik.components.dependencies import dependency_declaration
 from naavik.components.config_schema import fields_without_default, has_all_defaults
@@ -63,6 +64,7 @@ from naavik.components.registry import (
     _component_type,
     component_registry,
     declared_roles,
+    configuration_deprecations,
     registration_deprecation,
     role_named_by,
     topological_sort_of_components,
@@ -943,6 +945,11 @@ class SessionComponents:
         """
         message = registration_deprecation(component_class, implementation_of(instance_name))
         if message:
+            warnings.warn(message, FutureWarning, stacklevel=2)
+        given = args[0] if args else kwargs.get("config")
+        for message in configuration_deprecations(
+                component_class, config_given=isinstance(given, Mapping),
+        ):
             warnings.warn(message, FutureWarning, stacklevel=2)
         component = component_class(
             *args,
@@ -1923,7 +1930,7 @@ class SessionComponents:
 
         A configured component gets its mapping. An unconfigured one is built
         only when that needs no decision: its constructor is the inherited
-        one, or its `config_schema` gives every field a default, in which
+        one, or takes no config and it has no `config_schema`, or its `config_schema` gives every field a default, in which
         case it gets `{}` so it holds a configuration mapping like any
         configured component (and so can be extended later). Refused, the
         message names the component that needs it (`needed_by`) and the
@@ -1950,7 +1957,10 @@ class SessionComponents:
             )
         if has_all_defaults(component_class.config_schema):
             return ({},)
-        if component_class.__init__ is Component.__init__:
+        if component_class.__init__ is Component.__init__ or (
+                component_class.config_schema is None
+                and not constructor_takes_config(component_class)
+        ):
             return ()
         imported = sorted(
             instance for instance in self.components

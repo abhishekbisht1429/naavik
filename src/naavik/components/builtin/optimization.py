@@ -34,6 +34,7 @@ from naavik.components import (
     StatefulResource,
     Step,
     activates,
+    configuration_schema,
     hook,
     requires_hook,
     requires_resource,
@@ -460,6 +461,7 @@ def _is_metric_driven(scheduler_class: type) -> bool:
 @activates("optimizer_step")
 @requires_resource("ddp")
 @resource("optimizer", session_type="training")
+@configuration_schema(OptimizerConfig)
 class OptimizerResource(StatefulResource, ExtendableComponent):
     """The optimizer, its schedule and gradient scaler, and how they step.
 
@@ -469,10 +471,9 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
     `forward_context` opens each iteration with `begin_iteration`.
     """
 
-    config_schema = OptimizerConfig
-
-    def __init__(self, config):
-        self._settings = self._normalize_config(config)
+    def __init__(self) -> None:
+        super().__init__()
+        self._settings: _OptimizerSettings = self.cfg.settings
         self._optimizer = None
         self._lr_scheduler = None
         self._grad_scaler = None
@@ -1095,6 +1096,7 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
                         scheduler_state, optimizer_kwargs["lr"], keep=own_lr,
                     )
 
+        self._parse_config_schema(config)
         self._settings = settings
 
     # -- the iteration, as the chain drives it ------------------------------
@@ -1364,11 +1366,11 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
 
 @requires_resource("optimizer")
 @hook("forward_context", session_type="training")
+@configuration_schema(NoOptions)
 class ForwardContext(LifecycleHook):
     """Open each iteration on the optimizer before the forward pass runs."""
 
     call_every = 1
-    config_schema = NoOptions
 
     @override
     def pre_session(self, session: Session) -> None:
@@ -1404,17 +1406,16 @@ class BackwardConfig:
 @requires_hook("forward_context")
 @requires_resource("optimizer")
 @step("backward", session_type="training")
+@configuration_schema(BackwardConfig)
 class Backward(Step):
     """Backpropagate the loss another step wrote under `loss_key`.
 
     It reads that key, so it runs after whichever step declares writing it.
     """
 
-    config_schema = BackwardConfig
-
     @override
     def context_reads(self) -> dict[str, str]:
-        return {"loss": self._cfg.loss_key}
+        return {"loss": self.cfg.loss_key}
 
     @override
     def run(self, session: Session, loss: Any) -> None:
@@ -1510,6 +1511,7 @@ def _check_cutoff_ends_a_group(until: int, accumulate_steps: int, max_iterations
 
 @requires_step("backward")
 @step("freeze_gradients", session_type="training")
+@configuration_schema(FreezeGradientsConfig)
 class FreezeGradients(GradientProcessor):
     """Drop the gradients of matching parameters until an iteration.
 
@@ -1517,10 +1519,8 @@ class FreezeGradients(GradientProcessor):
     weight decay and moment updates included. With no rules it does nothing.
     """
 
-    config_schema = FreezeGradientsConfig
-
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self._patterns_checked = False
 
     @override
@@ -1530,10 +1530,10 @@ class FreezeGradients(GradientProcessor):
 
     @override
     def run(self, session: Session) -> None:
-        if not self._patterns_checked and self._cfg.rules:
+        if not self._patterns_checked and self.cfg.rules:
             optimizer = self.get_dependency("optimizer")
             names = optimizer.parameter_names()
-            for index, rule in enumerate(self._cfg.rules):
+            for index, rule in enumerate(self.cfg.rules):
                 check_patterns_match(
                     rule["match"], names,
                     f"freeze_gradients.rules[{index}].match",
@@ -1549,7 +1549,7 @@ class FreezeGradients(GradientProcessor):
     @override
     def process(self, session, named_parameters) -> None:
         active = [
-            rule["match"] for rule in self._cfg.rules
+            rule["match"] for rule in self.cfg.rules
             if session.iteration <= rule["until_iteration"]
         ]
         if not active:
@@ -1600,6 +1600,7 @@ class ClipGradientsConfig:
 
 @requires_step("freeze_gradients")
 @step("clip_gradients", session_type="training")
+@configuration_schema(ClipGradientsConfig)
 class ClipGradients(GradientProcessor):
     """Clip the total gradient norm, or only measure it.
 
@@ -1607,11 +1608,9 @@ class ClipGradients(GradientProcessor):
     With neither `max_norm` nor `track_norm` it does nothing.
     """
 
-    config_schema = ClipGradientsConfig
-
     @override
     def process(self, session, named_parameters) -> None:
-        cfg = self._cfg
+        cfg = self.cfg
         if cfg.max_norm is None and not cfg.track_norm:
             return
         parameters = [parameter for _, parameter in named_parameters]
@@ -1630,10 +1629,9 @@ class ClipGradients(GradientProcessor):
 @requires_step("clip_gradients")
 @requires_resource("optimizer")
 @step("optimizer_step", session_type="training")
+@configuration_schema(NoOptions)
 class OptimizerStep(Step):
     """Step the optimizer and its schedule on iterations that end a group."""
-
-    config_schema = NoOptions
 
     @override
     def context_reads(self) -> dict[str, str]:

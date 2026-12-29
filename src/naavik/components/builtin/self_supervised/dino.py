@@ -9,7 +9,6 @@ every rank's batch so all ranks keep the same one.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, override
 
@@ -19,6 +18,7 @@ from torch import distributed
 from naavik.components import (
     TRAINING_SESSION_TYPE,
     StatefulStep,
+    configuration_schema,
     requires_resource,
     step,
 )
@@ -115,6 +115,7 @@ class DINOLossConfig:
 
 @requires_resource("optimizer")
 @step("dino_distillation_loss", session_type=TRAINING_SESSION_TYPE)
+@configuration_schema(DINOLossConfig)
 class DINOLoss(StatefulStep):
     """Read the student's and teacher's head outputs; write DINO's loss.
 
@@ -123,13 +124,11 @@ class DINOLoss(StatefulStep):
     `torch.distributed` is initialized.
     """
 
-    config_schema = DINOLossConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
-        self._schedule: Schedule = self._cfg.teacher_temp
+    def __init__(self) -> None:
+        super().__init__()
+        self._schedule: Schedule = self.cfg.teacher_temp
         self._length: int | None = None
-        self._center = torch.zeros(1, self._cfg.out_dim)
+        self._center = torch.zeros(1, self.cfg.out_dim)
         self.last_teacher_temp: float | None = None
 
     @property
@@ -138,13 +137,13 @@ class DINOLoss(StatefulStep):
 
     @override
     def context_reads(self) -> dict[str, str]:
-        return {"student": self._cfg.student_key, "teacher": self._cfg.teacher_key}
+        return {"student": self.cfg.student_key, "teacher": self.cfg.teacher_key}
 
     @override
     def context_writes(self) -> dict[str, str]:
-        writes = {"loss": self._cfg.loss_key}
-        if self._cfg.metrics_key is not None:
-            writes["metrics"] = self._cfg.metrics_key
+        writes = {"loss": self.cfg.loss_key}
+        if self.cfg.metrics_key is not None:
+            writes["metrics"] = self.cfg.metrics_key
         return writes
 
     @override
@@ -157,7 +156,7 @@ class DINOLoss(StatefulStep):
             teacher: torch.Tensor,
             **reads: Any,
     ) -> torch.Tensor:
-        cfg = self._cfg
+        cfg = self.cfg
         for name, value in (("student", student), ("teacher", teacher)):
             if not isinstance(value, torch.Tensor) or value.ndim != 2 or (
                     value.shape[1] != cfg.out_dim
@@ -231,7 +230,7 @@ class DINOLoss(StatefulStep):
         if distributed.is_available() and distributed.is_initialized():
             distributed.all_reduce(batch_sum)
             rows *= distributed.get_world_size()
-        momentum = self._cfg.center_momentum
+        momentum = self.cfg.center_momentum
         self._center.mul_(momentum).add_(batch_sum / rows, alpha=1 - momentum)
 
     @override
@@ -246,10 +245,10 @@ class DINOLoss(StatefulStep):
         if state is None:
             return
         center = state["center"]
-        if tuple(center.shape) != (1, self._cfg.out_dim):
+        if tuple(center.shape) != (1, self.cfg.out_dim):
             raise ValueError(
                 f"{self.name} state holds a centre of shape "
-                f"{tuple(center.shape)}, but out_dim is {self._cfg.out_dim}"
+                f"{tuple(center.shape)}, but out_dim is {self.cfg.out_dim}"
             )
         self._center = center.detach().clone().to(self._center.device)
         self._length = state.get("schedule_steps")

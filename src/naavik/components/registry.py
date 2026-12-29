@@ -11,6 +11,8 @@ from naavik.components.base import (
     HookTier,
     Resource,
     Step,
+    constructor_takes_config,
+    give_settings,
 )
 from naavik.components.config import reserved_config_names
 from naavik.components.dependencies import (
@@ -237,6 +239,44 @@ def registration_deprecation(component_class: type, name: str) -> str | None:
     """What replaces `name`, when `component_class` is registered under it
     as deprecated (`@hook(name, deprecated=...)`); None otherwise."""
     return component_class.__dict__.get(_DEPRECATED_NAMES, {}).get(name)
+
+
+_SCHEMA_DECORATED = "_configuration_schema_decorated"
+"""Set by `configuration_schema` on the class it decorates, to tell its
+``config_schema`` from one written in the class body."""
+
+
+def configuration_deprecations(component_class: type, *, config_given: bool) -> tuple[str, ...]:
+    """What replaces the deprecated ways `component_class` declares its
+    configuration: ``config_schema`` in a class body, and a constructor that
+    takes the configuration naavik gives it (`config_given`; one given other
+    arguments by the code that built it is not concerned). Each message names
+    the class to change, which may be a parent."""
+    messages = []
+    for base in component_class.__mro__:
+        if "config_schema" not in vars(base):
+            continue
+        schema = vars(base)["config_schema"]
+        if schema is None:
+            break
+        if not vars(base).get(_SCHEMA_DECORATED):
+            messages.append(
+                f"{base.__qualname__} sets config_schema in its body, which is deprecated: "
+                f"write @configuration_schema({getattr(schema, '__name__', schema)}) above the class"
+            )
+    if config_given and constructor_takes_config(component_class):
+        owner = next(base for base in component_class.__mro__ if "__init__" in vars(base))
+        # `Component` and `ModuleResource` take it for the classes above.
+        if owner.__module__.partition(".")[0] != "naavik":
+            declare = (
+                "" if component_class.config_schema is not None
+                else "declare it with @configuration_schema(MyConfig), "
+            )
+            messages.append(
+                f"{owner.__qualname__}'s constructor takes its configuration, which is deprecated: "
+                f"{declare}write __init__(self) and read it from self.cfg"
+            )
+    return tuple(messages)
 
 
 def _check_deprecated(deprecated) -> None:
@@ -1025,10 +1065,11 @@ def configuration_schema(schema: type):
         class TextEncoder(ModuleResource):
             ...
 
-    The parsed configuration is ``self._cfg``. A subclass inherits the
-    schema, and may be given its own. Refused where the class is defined:
-    a schema that is not a dataclass or has a field named like a component's
-    wiring key, and a class whose body sets ``config_schema`` too.
+    The parsed configuration is ``self.cfg``. A subclass inherits the
+    schema, and may be given one that extends it. Refused where the class is
+    defined: a schema that is not a dataclass, has a field named like a
+    component's wiring key or does not extend a parent component's, and a
+    class whose body sets ``config_schema`` too.
     """
     # Imported here: `config_schema` is otherwise needed only to parse.
     from naavik.components.config_schema import check_schema
@@ -1053,6 +1094,8 @@ def configuration_schema(schema: type):
             )
         check_schema(cls, schema)
         cls.config_schema = schema
+        setattr(cls, _SCHEMA_DECORATED, True)
+        give_settings(cls)
         return cls
 
     return decorate

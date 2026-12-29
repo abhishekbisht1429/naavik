@@ -20,6 +20,7 @@ from naavik.components import (
     ExtendableComponent,
     LifecycleHook,
     Resource,
+    configuration_schema,
     hook,
     rank_zero_only,
     requires_resource,
@@ -29,7 +30,6 @@ from naavik import events
 from naavik.util import format_execution_time
 from naavik.components.config_schema import (
     drop_unread_keys,
-    parse_component_config,
     positive_every,
 )
 from naavik.components.json_schema import Description, Minimum
@@ -163,18 +163,17 @@ LOGGER_DEPRECATION = (
 
 @rank_zero_only
 @hook("logger", deprecated=LOGGER_DEPRECATION)
+@configuration_schema(LoggerConfig)
 class Logger(LifecycleHook, ExtendableComponent):
     """Deprecated: `data_recorder.scalars` replaces it (`LOGGER_DEPRECATION`)."""
 
-    config_schema = LoggerConfig
-
-    def __init__(self, config: dict):
-        settings = parse_component_config(type(self), config)
-        self._config = config
-        self.call_every = settings.log_every
+    def __init__(self) -> None:
+        super().__init__()
+        self._config = self._given_config
+        self.call_every = self.cfg.log_every
         # The configured path (None: stdout), and the stream written to,
         # which is stdout whenever no file is open.
-        self._log_path = settings.log_file
+        self._log_path = self.cfg.log_file
         self._log_file = sys.stdout
 
     def pre_session(self, session: Session) -> Any:
@@ -232,25 +231,24 @@ class Logger(LifecycleHook, ExtendableComponent):
             raise ValueError(
                 "Logger session extension does not allow changes to: " + names
             )
-        settings = parse_component_config(type(self), config)
+        self._parse_config_schema(config)
         self._config = deepcopy(dict(config))
-        self.call_every = settings.log_every
+        self.call_every = self.cfg.log_every
 
 
 @rank_zero_only
 @resource("tensorboard")
+@configuration_schema(TensorboardConfig)
 class Tensorboard(Resource):
     """Exposes a TensorBoard `SummaryWriter`; starts a TensorBoard server
     unless `serve: false`."""
 
-    config_schema = TensorboardConfig
     optional_distributions = (TENSORBOARD,)
 
-    def __init__(self, config: dict):
-        parse_component_config(type(self), config)
+    def __init__(self) -> None:
+        super().__init__()
         if not tensorboard_installed():
             raise ImportError(f"the tensorboard resource writes TensorBoard files, and {TENSORBOARD_MISSING}")
-        self._config = config
         self._tb_process: subprocess.Popen | None = None
         self._tb_summary_writer = None
 
@@ -259,17 +257,16 @@ class Tensorboard(Resource):
         return self._tb_summary_writer
 
     def setup(self, session: Session):
-        serve = self._config.get("serve", True)
+        serve = self.cfg.serve
         if serve:
-            logdir = self._config.get(
-                "logdir",
-                session.session_config.session_dir,
-            )
+            logdir = self.cfg.logdir
+            if logdir is None:
+                logdir = session.session_config.session_dir
             tensorboard_args = [
                 "tensorboard",
                 "--logdir", logdir,
-                "--host", self._config["host"],
-                "--port", str(self._config["port"]),
+                "--host", self.cfg.host,
+                "--port", str(self.cfg.port),
             ]
             print("Tensorboard Arguments: ", " ".join(tensorboard_args))
             self._tb_process = subprocess.Popen(tensorboard_args)
@@ -409,6 +406,7 @@ def scalar_pairs(tag: str, value: Any, what: str = "tensorboard_summaries scalar
 @rank_zero_only
 @requires_resource("tensorboard")
 @hook("tensorboard_summaries")
+@configuration_schema(TensorboardSummariesConfig)
 class TensorboardSummaries(LifecycleHook):
     """Write summaries of the run to the `tensorboard` resource's writer.
 
@@ -420,16 +418,14 @@ class TensorboardSummaries(LifecycleHook):
     are written too (`optimizer/...`). Written on rank 0 only.
     """
 
-    config_schema = TensorboardSummariesConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
-        self.call_every = self._cfg.call_every
+    def __init__(self) -> None:
+        super().__init__()
+        self.call_every = self.cfg.call_every
 
     @override
     def context_reads(self) -> dict[str, str]:
         # Keys need not be identifiers, so values arrive by key.
-        return {key: key for key in dict.fromkeys(self._cfg.scalars.values())}
+        return {key: key for key in dict.fromkeys(self.cfg.scalars.values())}
 
     def pre_session(self, session: Session) -> None:
         pass
@@ -450,10 +446,10 @@ class TensorboardSummaries(LifecycleHook):
                 "is not set up"
             )
         step = session.iteration
-        for tag, key in self._cfg.scalars.items():
+        for tag, key in self.cfg.scalars.items():
             for name, value in scalar_pairs(tag, reads[key]):
                 writer.add_scalar(name, value, step)
-        if self._cfg.optimizer:
+        if self.cfg.optimizer:
             for name, value in self._optimizer_scalars(session):
                 writer.add_scalar(name, value, step)
 
@@ -503,14 +499,14 @@ def metrics_line(prefix: str, metrics: SessionMetrics) -> str:
 
 @rank_zero_only
 @hook("timer", session_type="training")
+@configuration_schema(TimerConfig)
 class Timer(LifecycleHook):
     """Reports iteration and elapsed durations every `call_every`
     iterations."""
 
-    config_schema = TimerConfig
-
-    def __init__(self, config) -> None:
-        self.call_every = parse_component_config(type(self), config).call_every
+    def __init__(self) -> None:
+        super().__init__()
+        self.call_every = self.cfg.call_every
         self._session_start = None
         self._iter_start = None
 

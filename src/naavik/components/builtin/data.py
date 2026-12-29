@@ -17,7 +17,7 @@ from naavik.dataloader import (
     epoch_size,
     finite_batches,
 )
-from naavik.components import requires_resource, resource, role
+from naavik.components import configuration_schema, requires_resource, resource, role
 from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
@@ -121,22 +121,16 @@ class AnalysisDataManagerConfig:
             raise TypeError("DataManager drop_last must be a boolean")
 
 
-def _parsed(component_class, config):
-    from naavik.components.config_schema import parse_component_config
-
-    return parse_component_config(component_class, config)
-
-
 @requires_resource("ddp")
 @requires_resource("dataset", role=True)
 @resource("data_manager", session_type="training")
+@configuration_schema(DataManagerConfig)
 class DataManager(StatefulResource, EpochSource):
     """A resumable distributed `DataLoader` over the `dataset` role."""
 
-    config_schema = DataManagerConfig
-
-    def __init__(self, config):
-        settings = _parsed(type(self), config)
+    def __init__(self) -> None:
+        super().__init__()
+        settings = self.cfg
         self._batch_size = settings.batch_size
         self._num_workers = settings.num_workers
         self._pin_memory = settings.pin_memory
@@ -299,6 +293,7 @@ role(
 
 @requires_resource("dataset", role=True)
 @resource("data_manager", session_type="analysis")
+@configuration_schema(AnalysisDataManagerConfig)
 class AnalysisDataManager(Resource, EpochSource):
     """Iterate a dataset once, in order, for analysis.
 
@@ -308,10 +303,9 @@ class AnalysisDataManager(Resource, EpochSource):
     analysis session.
     """
 
-    config_schema = AnalysisDataManagerConfig
-
-    def __init__(self, config):
-        settings = _parsed(type(self), config)
+    def __init__(self) -> None:
+        super().__init__()
+        settings = self.cfg
         self._batch_size = settings.batch_size
         self._num_workers = settings.num_workers
         self._pin_memory = settings.pin_memory

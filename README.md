@@ -134,10 +134,13 @@ The package containing decorated components must be importable by both the paren
 Create `my_project/components/demo.py`:
 
 ```python
+from dataclasses import dataclass
+
 from naavik.components import (
     LifecycleHook,
     StatefulResource,
     Step,
+    configuration_schema,
     hook,
     reads,
     requires_resource,
@@ -148,10 +151,17 @@ from naavik.components import (
 from naavik.session import TrainingSession
 
 
+@dataclass(frozen=True)
+class CounterConfig:
+    start: int = 0
+
+
 @resource("counter")
+@configuration_schema(CounterConfig)
 class CounterResource(StatefulResource):
-    def __init__(self, config: dict):
-        self.value = int(config.get("start", 0))
+    def __init__(self):
+        super().__init__()
+        self.value = self.cfg.start
 
     def setup(self, session: TrainingSession) -> None:
         pass
@@ -166,24 +176,34 @@ class CounterResource(StatefulResource):
         self.value = state["value"]
 
 
+@dataclass(frozen=True)
+class IncrementConfig:
+    amount: int = 1
+
+
 @step("increment")
+@configuration_schema(IncrementConfig)
 @requires_resource("counter")
 @writes("counter_value")
 class IncrementStep(Step):
-    def __init__(self, config: dict):
-        self.amount = int(config.get("amount", 1))
-
     def run(self, session: TrainingSession) -> int:
         counter = self.get_dependency("counter")
-        counter.value += self.amount
+        counter.value += self.cfg.amount
         return counter.value
 
 
+@dataclass(frozen=True)
+class ProgressConfig:
+    call_every: int = 1
+
+
 @hook("progress")
+@configuration_schema(ProgressConfig)
 @reads("counter_value")
 class ProgressHook(LifecycleHook):
-    def __init__(self, config: dict):
-        self.call_every = int(config.get("call_every", 1))
+    def __init__(self):
+        super().__init__()
+        self.call_every = self.cfg.call_every
 
     def pre_session(self, session: TrainingSession) -> None:
         pass
@@ -200,7 +220,10 @@ class ProgressHook(LifecycleHook):
         print(f"iteration={session.iteration}, counter={counter_value}")
 ```
 
-Each configured component class receives its YAML mapping as one `config` argument.
+Each component declares its settings as a dataclass with `@configuration_schema`
+and reads them from `self.cfg`; a misspelled key or a missing setting is refused
+before the run starts (see
+[Declaring a configuration schema](docs/concepts/component-model.md#declaring-a-configuration-schema)).
 The step and the hook share a value through the iteration's context: `@writes`
 stores what `run` returns under `counter_value`, and `@reads` passes it to
 `post_iteration_callback` as the `counter_value` argument (see
@@ -244,9 +267,8 @@ two layouts can be mixed. Listing order is not execution order -- steps run in
 the order their data flows. `role_bindings` maps a role name to a registered
 implementation, and configuration belongs under that implementation name (see
 [wiring](docs/guide/02-wiring-components.md)). An entry with an empty value
-(`counter:`) configures a component with no settings. Required components that
-inherit `Component.__init__` are activated without an entry; required
-components with a custom constructor must have one.
+(`counter:`) configures a component with its defaults. A component another one
+requires needs an entry only when it has a setting without a default.
 
 ### 4. Run it
 
@@ -301,7 +323,8 @@ from naavik.components import ModuleResource, Resource, resource
 
 @resource("toy_dataset")
 class ToyDataset(Resource):
-    def __init__(self, config=None):
+    def __init__(self):
+        super().__init__()
         self.inputs = torch.randn(256, 8)
         self.targets = (self.inputs.sum(dim=1) > 0).long()
 
@@ -320,8 +343,8 @@ class ToyDataset(Resource):
 
 @resource("classifier")
 class Classifier(ModuleResource):
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self):
+        super().__init__()
         self.net = nn.Sequential(nn.Linear(8, 32), nn.ReLU(), nn.Linear(32, 2))
 
     def forward(self, inputs):

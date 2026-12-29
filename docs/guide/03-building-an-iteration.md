@@ -59,7 +59,8 @@ from naavik.components import ModuleResource, Resource, resource
 
 @resource("toy_dataset")
 class ToyDataset(Resource):
-    def __init__(self, config=None):
+    def __init__(self):
+        super().__init__()
         generator = torch.Generator().manual_seed(0)
         self.inputs = torch.randn(256, 8, generator=generator)
         self.targets = (self.inputs.sum(dim=1) > 0).long()
@@ -79,8 +80,8 @@ class ToyDataset(Resource):
 
 @resource("classifier")
 class Classifier(ModuleResource):
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self):
+        super().__init__()
         self.net = nn.Sequential(nn.Linear(8, 32), nn.ReLU(), nn.Linear(32, 2))
 
     def forward(self, inputs):
@@ -103,7 +104,7 @@ role_bindings:
   dataset: toy_dataset
 
 resources:
-  classifier:                # they have constructors, so they are listed
+  classifier:                # no settings: these two entries may be left out
   toy_dataset:
   ddp: {world_size: 1, backend: gloo}
   data_manager:

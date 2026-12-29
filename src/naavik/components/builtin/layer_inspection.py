@@ -11,6 +11,7 @@ from torch import nn
 from naavik.components import (
     ANALYSIS_SESSION_TYPE,
     Resource,
+    configuration_schema,
     requires_resource,
     resource,
 )
@@ -113,6 +114,7 @@ class LayerInspectorConfig:
 
 @requires_resource("trained_model")
 @resource("layer_inspector", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(LayerInspectorConfig)
 class LayerInspector(Resource):
     """Automate discovery and forward-pass capture of selected model layers.
 
@@ -124,15 +126,11 @@ class LayerInspector(Resource):
     """
 
 
-    config_schema = LayerInspectorConfig
-
-    def __init__(self, config: Mapping) -> None:
-        if not isinstance(config, Mapping):
-            raise TypeError("layer_inspector config must be a mapping")
-        super().__init__(config)
-        self._name_patterns = list(self._cfg.compiled_patterns)
-        self._module_types = self._cfg.resolved_types
-        self._always_call = self._cfg.always_call
+    def __init__(self) -> None:
+        super().__init__()
+        self._name_patterns = list(self.cfg.compiled_patterns)
+        self._module_types = self.cfg.resolved_types
+        self._always_call = self.cfg.always_call
 
         self._matched_layer_names: tuple[str, ...] = ()
         self._layers: dict[str, nn.Module] = {}

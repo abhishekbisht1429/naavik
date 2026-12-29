@@ -31,7 +31,14 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NotRequired
 import numpy as np
 import torch
 
-from naavik.components import ExtendableComponent, LifecycleHook, hook, rank_zero_only, requires_resource
+from naavik.components import (
+    ExtendableComponent,
+    LifecycleHook,
+    configuration_schema,
+    hook,
+    rank_zero_only,
+    requires_resource,
+)
 from naavik.components.builtin.observability import (
     SessionMetrics,
     metrics_line,
@@ -530,6 +537,7 @@ def _value_files(name: str, value: Any, what: str, file_format: DataFileFormat, 
 @rank_zero_only
 @requires_resource("event_emitter")
 @hook("data_recorder")
+@configuration_schema(DataRecorderConfig)
 class DataRecorder(LifecycleHook, ExtendableComponent):
     """Records the iteration's values after its steps, each section on its
     own `call_every` (and on the first and last iteration):
@@ -552,15 +560,14 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
     `call_every`.
     """
 
-    config_schema = DataRecorderConfig
     #: How the printed line starts.
     line_prefix = "Iteration"
     #: The format each file-writing section writes in.
     file_formats: ClassVar[dict[str, DataFileFormat]] = {"tensors": NpyFormat(), "tables": CsvFormat(),
                                                          "summaries": SummaryFormat(), "pictures": PngFormat()}
 
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self._log_file = sys.stdout
         self._take_sections()
 
@@ -593,14 +600,14 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
                         f"into the folder {DATA_FOLDER}/{name}; rename one")
 
     def _take_sections(self) -> None:
-        self._sections = self._cfg.sections
+        self._sections = self.cfg.sections
         self.call_every = math.gcd(*(section.call_every for section in self._sections))
 
     @override
     def context_reads(self) -> dict[str, str]:
         # From the parsed config, which planning has without the constructor.
         # Keys need not be identifiers, so values arrive by key.
-        keys = (value.key for section in self._cfg.sections for value in section.values)
+        keys = (value.key for section in self.cfg.sections for value in section.values)
         return {key: key for key in dict.fromkeys(keys)}
 
     def _scalars_section(self) -> RecordedSection | None:

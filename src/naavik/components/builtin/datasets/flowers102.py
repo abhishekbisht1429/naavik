@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 from torchvision import datasets
 
-from naavik.components import resource
+from naavik.components import configuration_schema, resource
 from naavik.components.builtin.datasets.base import (
     TorchvisionDataset,
     TorchvisionDatasetConfig,
@@ -21,13 +21,12 @@ class Flowers102Config(TorchvisionDatasetConfig):
 
 
 @resource("flowers102")
+@configuration_schema(Flowers102Config)
 class Flowers102(TorchvisionDataset):
     """Oxford Flowers-102: 102 flower classes (1020 train, 1020 val, 6149
     test). Reading it needs scipy."""
 
     optional_distributions = (TORCHVISION, SCIPY)
-
-    config_schema = Flowers102Config
 
     # Every split is one download into `root`.
     @classmethod
@@ -45,7 +44,7 @@ class Flowers102(TorchvisionDataset):
 
     def _build_source(self) -> Any:
         return datasets.Flowers102(
-            root=self._cfg.root,
-            split=self._cfg.split,
-            download=self._cfg.download,
+            root=self.cfg.root,
+            split=self.cfg.split,
+            download=self.cfg.download,
         )

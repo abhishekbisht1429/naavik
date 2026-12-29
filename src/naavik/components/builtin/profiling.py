@@ -16,6 +16,7 @@ from naavik.components import (
     TRAINING_SESSION_TYPE,
     ExtendableComponent,
     LifecycleHook,
+    configuration_schema,
     hook,
 )
 from naavik.components.json_schema import Description, Minimum
@@ -178,6 +179,7 @@ _RUN_STATE_ATTR = "_profiler_run"
 
 @hook("profiler", session_type=TRAINING_SESSION_TYPE)
 @hook("profiler", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(ProfilerConfig)
 class Profiler(LifecycleHook, ExtendableComponent):
     """Record `torch.profiler` traces of chosen iterations.
 
@@ -195,7 +197,6 @@ class Profiler(LifecycleHook, ExtendableComponent):
     by a failure, is written with the iterations it did record.
     """
 
-    config_schema = ProfilerConfig
     call_every = 1
 
     @property
@@ -216,7 +217,7 @@ class Profiler(LifecycleHook, ExtendableComponent):
         return self._run.profiler is not None
 
     def pre_session(self, session: "Session") -> None:
-        cfg = self._cfg
+        cfg = self.cfg
         run = self._run
         rank, world_size = _rank_and_world_size()
         out_of_range = [r for r in cfg.ranks if r >= world_size]
@@ -269,7 +270,7 @@ class Profiler(LifecycleHook, ExtendableComponent):
         """torch counts steps from 0 at `start()`; step `n` is the session's
         iteration `first_iteration + n`."""
         run = self._run
-        cfg = self._cfg
+        cfg = self.cfg
         iteration = run.first_iteration + step
         for start in run.windows:
             record_start = start + cfg.warmup
@@ -284,7 +285,7 @@ class Profiler(LifecycleHook, ExtendableComponent):
 
     def _write_window(self, prof: profile) -> None:
         run = self._run
-        cfg = self._cfg
+        cfg = self.cfg
         last = run.last_iteration
         start = max(s for s in run.windows if s <= last)
         record_start = start + cfg.warmup

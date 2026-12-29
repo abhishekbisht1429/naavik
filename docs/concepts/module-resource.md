@@ -23,20 +23,32 @@ path](component-model.md#taking-a-dependency), so a restored model is usable
 without `setup()` -- which is what `trained_model` relies on.
 
 ```python
+@dataclass(frozen=True)
+class TextEncoderConfig:
+    vocab_size: int
+
+
 @resource("text_encoder")
+@configuration_schema(TextEncoderConfig)
 class TextEncoder(ModuleResource):
-    def __init__(self, config=None):
-        super().__init__(config)
-        self.embedding = nn.Embedding(self._config["vocab_size"], 256)
+    def __init__(self):
+        super().__init__()
+        self.embedding = nn.Embedding(self.cfg.vocab_size, 256)
+
+
+@dataclass(frozen=True)
+class CaptionedImageModelConfig:
+    num_classes: int
 
 
 @requires_resource("text_encoder")
 @resource("model")
+@configuration_schema(CaptionedImageModelConfig)
 class CaptionedImageModel(ModuleResource):
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self):
+        super().__init__()
         self.text_encoder = self.get_dependency("text_encoder")
-        self.head = nn.Linear(512, self._config["num_classes"])
+        self.head = nn.Linear(512, self.cfg.num_classes)
 
     def forward(self, image, tokens):
         ...
@@ -54,7 +66,8 @@ an ordinary `if` in the constructor, and `has_dependency(name)` reports whether
 | `get_dependency(name)` | The live dependency, resolved for this component, in `__init__` or later; records that this component was wired to it |
 | `linked_components` | The asked name -> instance name map; recorded in the checkpoint and checked on restore |
 | `captured_tensors()` | The live tensors this component checkpoints, by state key |
-| `config_schema` | Optional dataclass; parsed into `self._cfg` (see [declaring a configuration schema](component-model.md#declaring-a-configuration-schema)) |
+| `config` | A copy of the configuration mapping, as it was given |
+| `config_schema` | Optional dataclass, declared with `@configuration_schema`; parsed into `self.cfg` before the constructor runs (see [declaring a configuration schema](component-model.md#declaring-a-configuration-schema)) |
 | `usable_as_plain_module(cls)` | Whether a component class may be owned privately as an ordinary submodule |
 | `plain_module_api` | Members a privately owned component may not override |
 

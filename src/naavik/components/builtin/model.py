@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 from naavik.components import (
     ComponentDependencyError,
     Resource,
+    configuration_schema,
     resource,
 )
 from naavik.components.builtin.checkpointing import Checkpointer
@@ -49,16 +50,13 @@ class TrainedModelConfig:
 
 
 @resource("trained_model")
+@configuration_schema(TrainedModelConfig)
 class TrainedModel(Resource):
     """Expose the model resource restored from a training-session checkpoint."""
 
-    config_schema = TrainedModelConfig
-
-    def __init__(self, config: Mapping):
-        if not isinstance(config, Mapping):
-            raise TypeError("trained_model config must be a mapping")
-        super().__init__(config)
-        checkpoint_path = self._cfg.model_checkpoint_path
+    def __init__(self) -> None:
+        super().__init__()
+        checkpoint_path = self.cfg.model_checkpoint_path
         try:
             normalized_path = os.fspath(cast(Any, checkpoint_path))
         except TypeError as error:

@@ -22,6 +22,7 @@ from naavik.components import (
     ANALYSIS_SESSION_TYPE,
     TRAINING_SESSION_TYPE,
     Step,
+    configuration_schema,
     requires_resource,
     step,
 )
@@ -60,6 +61,7 @@ class NormalizeImagesConfig:
 @requires_resource("dataset", role=True)
 @step("normalize_images", session_type=TRAINING_SESSION_TYPE)
 @step("normalize_images", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(NormalizeImagesConfig)
 class NormalizeImages(Step):
     """Turn a batch of ``uint8`` images into normalized ``float32`` ones.
 
@@ -72,10 +74,8 @@ class NormalizeImages(Step):
 
     optional_distributions = (TORCHVISION,)
 
-    config_schema = NormalizeImagesConfig
-
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         dataset = self.get_dependency("dataset")
         image_dtype = getattr(dataset, "image_dtype", None)
         if image_dtype != "uint8":
@@ -97,20 +97,20 @@ class NormalizeImages(Step):
 
     @override
     def context_reads(self) -> dict[str, str]:
-        return {self._cfg.input: self._cfg.input}
+        return {self.cfg.input: self.cfg.input}
 
     @override
     def context_writes(self) -> dict[str, str]:
-        return {self._cfg.output: self._cfg.output}
+        return {self.cfg.output: self.cfg.output}
 
     @override
     def run(self, session: Session, /, *args: Any, **reads: Any) -> Any:
-        images = reads[self._cfg.input]
+        images = reads[self.cfg.input]
         if isinstance(images, (list, tuple)):
             # The view batches of `transform: views`, each normalized alike.
             if not images:
                 raise TypeError(
-                    f"{self.name}.input '{self._cfg.input}' is an empty list "
+                    f"{self.name}.input '{self.cfg.input}' is an empty list "
                     "of view batches"
                 )
             return [self._normalized(view) for view in images]
@@ -119,7 +119,7 @@ class NormalizeImages(Step):
     def _normalized(self, images: Any) -> torch.Tensor:
         if not isinstance(images, torch.Tensor) or images.dtype != torch.uint8:
             raise TypeError(
-                f"{self.name}.input '{self._cfg.input}' must be a uint8 "
+                f"{self.name}.input '{self.cfg.input}' must be a uint8 "
                 "tensor of images; got "
                 + (
                     f"a {images.dtype} tensor"

@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 from torchvision import datasets
 
-from naavik.components import resource
+from naavik.components import configuration_schema, resource
 from naavik.components.builtin.datasets.base import (
     TorchvisionDataset,
     TorchvisionDatasetConfig,
@@ -28,10 +28,9 @@ class INaturalistConfig(TorchvisionDatasetConfig):
 
 
 @resource("inaturalist")
+@configuration_schema(INaturalistConfig)
 class INaturalist(TorchvisionDataset):
     """iNaturalist, labelled by species (torchvision's ``full`` category)."""
-
-    config_schema = INaturalistConfig
 
     # Each version (split) is its own download, into `root/<split>`.
     @classmethod
@@ -50,10 +49,10 @@ class INaturalist(TorchvisionDataset):
 
     def _build_source(self) -> Any:
         return datasets.INaturalist(
-            root=self._cfg.root,
-            version=self._cfg.split,
+            root=self.cfg.root,
+            version=self.cfg.split,
             target_type="full",
-            download=self._cfg.download,
+            download=self.cfg.download,
         )
 
     def _find_labels(self) -> list[str]:

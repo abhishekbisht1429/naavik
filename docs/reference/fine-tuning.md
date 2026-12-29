@@ -65,21 +65,30 @@ The head declares what it needs itself -- here the class count, from
 `dataset`:
 
 ```python
+from dataclasses import dataclass
+
 from torch import nn
 
 from naavik.components import (
-    ModuleResource, requires_resource, resource,
+    ModuleResource, configuration_schema, requires_resource, resource,
 )
+
+
+@dataclass(frozen=True)
+class CIFARHeadConfig:
+    embed_dim: int
+    dropout: float = 0.0
 
 
 @requires_resource("dataset", role=True)
 @resource("cifar_head")
+@configuration_schema(CIFARHeadConfig)
 class CIFARHead(ModuleResource):
-    def __init__(self, config):
-        super().__init__(config)
+    def __init__(self):
+        super().__init__()
         num_classes = self.get_dependency("dataset").num_classes
-        self.dropout = nn.Dropout(self.config.get("dropout", 0.0))
-        self.linear = nn.Linear(self.config["embed_dim"], num_classes)
+        self.dropout = nn.Dropout(self.cfg.dropout)
+        self.linear = nn.Linear(self.cfg.embed_dim, num_classes)
 
     def forward(self, tokens):
         return self.linear(self.dropout(tokens.mean(dim=1)))
@@ -229,12 +238,18 @@ Any `nn.Module` resource can fill `backbone` -- a model built from
 configuration, or one from another library:
 
 ```python
+@dataclass(frozen=True)
+class TimmBackboneConfig:
+    name: str
+
+
 @resource("timm_backbone")
+@configuration_schema(TimmBackboneConfig)
 class TimmBackbone(ModuleResource):
-    def __init__(self, config):
-        super().__init__(config)
+    def __init__(self):
+        super().__init__()
         self.net = timm.create_model(
-            self.config["name"], pretrained=True, num_classes=0,
+            self.cfg.name, pretrained=True, num_classes=0,
         )
 
     def forward(self, images):

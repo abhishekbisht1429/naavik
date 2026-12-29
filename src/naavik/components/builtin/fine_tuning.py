@@ -21,7 +21,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
 
 import torch
 from torch import Tensor, nn
@@ -31,6 +31,7 @@ from naavik.components import (
     TRAINING_SESSION_TYPE,
     ModuleResource,
     Resource,
+    configuration_schema,
     requires_resource,
     resource,
     role,
@@ -115,6 +116,7 @@ class ModulePartConfig:
 @requires_resource("source", local=True, description=_DESCRIPTIONS["source"])
 @resource("module_part", session_type=TRAINING_SESSION_TYPE)
 @resource("module_part", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(ModulePartConfig)
 class ModulePart(ModuleResource):
     """A part of the module resource bound to `source`, and one method of it.
 
@@ -135,10 +137,8 @@ class ModulePart(ModuleResource):
     uses the source.
     """
 
-    config_schema = ModulePartConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         name = self._component_name()
         source = self.get_dependency("source")
         if not isinstance(source, nn.Module):
@@ -147,17 +147,17 @@ class ModulePart(ModuleResource):
                 "which is not an nn.Module"
             )
         self.module = self._select_submodule(source)
-        if not callable(getattr(self.module, self._cfg.method, None)):
+        if not callable(getattr(self.module, self.cfg.method, None)):
             raise ValueError(
                 f"{name}.method: {type(self.module).__name__} has no method "
-                f"{self._cfg.method!r}"
+                f"{self.cfg.method!r}"
             )
-        self._frozen_module_names = freeze(self, self._cfg.frozen, f"{name}.frozen")
+        self._frozen_module_names = freeze(self, self.cfg.frozen, f"{name}.frozen")
         self.train(self.training)
 
     def train(self, mode: bool = True) -> "ModulePart":
         super().train(mode)
-        if mode and self._cfg.frozen_eval:
+        if mode and self.cfg.frozen_eval:
             keep_frozen_in_eval(self, self._frozen_module_names)
         return self
 
@@ -170,7 +170,7 @@ class ModulePart(ModuleResource):
         name = self._component_name()
         current: Any = source
         walked = getattr(source, "name", "source")
-        for attribute in self._cfg.submodule.split(".") if self._cfg.submodule else ():
+        for attribute in self.cfg.submodule.split(".") if self.cfg.submodule else ():
             try:
                 child = getattr(current, attribute)
             except AttributeError:
@@ -193,14 +193,19 @@ class ModulePart(ModuleResource):
         return current
 
     def forward(self, *args: Any, **kwargs: Any) -> Any:
-        return getattr(self.module, self._cfg.method)(*args, **kwargs)
+        return getattr(self.module, self.cfg.method)(*args, **kwargs)
 
 
 # -- backbone_with_head (and fine_tuned_model, its former name) -----------
 
 
+#: How `backbone_with_head` reduces `(B, N, D)` backbone tokens to `(B, D)`.
+POOLING_MODES = ("cls", "mean")
+PoolingMode = Literal[POOLING_MODES]
+
+
 @dataclass
-class FineTunedModelConfig:
+class BackboneWithHeadConfig:
     frozen: Annotated[ParameterPatterns, Description(
         "Glob patterns over the backbone's parameter names; each must match. Empty: nothing frozen.")] = ()
     frozen_eval: Annotated[bool | None, Description(
@@ -208,6 +213,8 @@ class FineTunedModelConfig:
     backbone_output: Annotated[int | str | None, Description(
         "Which part of the backbone's output the head gets: an index of a tuple or a key of a mapping; none"
         " passes it whole.")] = None
+    pool: Annotated[PoolingMode | None, Description(
+        "Reduce (B, N, D) tokens to (B, D) before the head: cls takes the first token, mean averages them.")] = None
 
     def __post_init__(self):
         self.frozen, self.frozen_eval = freeze_options(self.frozen, self.frozen_eval)
@@ -221,20 +228,6 @@ class FineTunedModelConfig:
                 "backbone_output must be an index, a key or attribute name, "
                 f"or null; got {selector!r}"
             )
-
-
-#: How `backbone_with_head` reduces `(B, N, D)` backbone tokens to `(B, D)`.
-POOLING_MODES = ("cls", "mean")
-PoolingMode = Literal[POOLING_MODES]
-
-
-@dataclass
-class BackboneWithHeadConfig(FineTunedModelConfig):
-    pool: Annotated[PoolingMode | None, Description(
-        "Reduce (B, N, D) tokens to (B, D) before the head: cls takes the first token, mean averages them.")] = None
-
-    def __post_init__(self):
-        super().__post_init__()
         if self.pool is not None and self.pool not in POOLING_MODES:
             raise ValueError(
                 f"pool must be one of {list(POOLING_MODES)} or null; got "
@@ -248,10 +241,16 @@ class BackboneWithHeadConfig(FineTunedModelConfig):
             )
 
 
+@dataclass
+class FineTunedModelConfig(BackboneWithHeadConfig):
+    pool: ClassVar[None] = None            # not a setting here: `fine_tuned_model` never pooled
+
+
 @requires_resource("backbone", local=True, description=_DESCRIPTIONS["backbone"])
 @requires_resource("head", local=True, description=_DESCRIPTIONS["head"])
 @resource("backbone_with_head", session_type=TRAINING_SESSION_TYPE)
 @resource("backbone_with_head", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(BackboneWithHeadConfig)
 class BackboneWithHead(ModuleResource):
     """`head(pool(backbone(x)))`, with part of the backbone frozen.
 
@@ -284,10 +283,8 @@ class BackboneWithHead(ModuleResource):
       padded ones. Not combined with `backbone_output`.
     """
 
-    config_schema = BackboneWithHeadConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         for role_name in ("backbone", "head"):
             part = self.get_dependency(role_name)
             if not isinstance(part, nn.Module):
@@ -301,7 +298,7 @@ class BackboneWithHead(ModuleResource):
         self.train(self.training)
 
     def _pool_mode(self) -> str | None:
-        return self._cfg.pool
+        return self.cfg.pool
 
     def _check_pool(self) -> None:
         mode = self._pool_mode()
@@ -327,12 +324,12 @@ class BackboneWithHead(ModuleResource):
         """Freeze the matching backbone parameters; return the backbone
         submodules left with no trainable parameter, outermost only."""
         return freeze(
-            self.backbone, self._cfg.frozen, f"{self._component_name()}.frozen",
+            self.backbone, self.cfg.frozen, f"{self._component_name()}.frozen",
         )
 
     def train(self, mode: bool = True) -> "BackboneWithHead":
         super().train(mode)
-        if mode and self._cfg.frozen_eval:
+        if mode and self.cfg.frozen_eval:
             keep_frozen_in_eval(self.backbone, self._frozen_module_names)
         return self
 
@@ -380,7 +377,7 @@ class BackboneWithHead(ModuleResource):
         return (tokens * kept).sum(dim=1) / counts
 
     def _select(self, output: Any) -> Any:
-        selector = self._cfg.backbone_output
+        selector = self.cfg.backbone_output
         if selector is None:
             return output
         name = f"{self._component_name()}.backbone_output"
@@ -422,6 +419,7 @@ class BackboneWithHead(ModuleResource):
 
 @resource("fine_tuned_model", session_type=TRAINING_SESSION_TYPE)
 @resource("fine_tuned_model", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(FineTunedModelConfig)
 class FineTunedModel(BackboneWithHead):
     """Deprecated: `backbone_with_head` under its former name.
 
@@ -431,16 +429,17 @@ class FineTunedModel(BackboneWithHead):
     under it; new configurations use `backbone_with_head`.
     """
 
-    config_schema = FineTunedModelConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        warnings.warn(
-            "fine_tuned_model is deprecated; use backbone_with_head, which "
-            "takes the same configuration (and adds pool)",
-            ConfigDeprecationWarning,
-            stacklevel=2,
-        )
-        super().__init__(config)
+    def _take_config(self, config: Mapping | None) -> Mapping | None:
+        # Here rather than in a constructor, so that a configuration refused
+        # (one with `pool`) still says which component takes it.
+        if "_given_config" not in self.__dict__:
+            warnings.warn(
+                "fine_tuned_model is deprecated; use backbone_with_head, which "
+                "takes the same configuration (and adds pool)",
+                ConfigDeprecationWarning,
+                stacklevel=2,
+            )
+        return super()._take_config(config)
 
     def _pool_mode(self) -> str | None:
         return None

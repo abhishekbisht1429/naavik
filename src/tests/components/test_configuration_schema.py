@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import pytest
 
 from naavik.components import Resource, component_config_problems, configuration_schema, singleton
+from naavik.components.config_schema import NoOptions
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,11 @@ class _Schema:
 
 @dataclass(frozen=True)
 class _OtherSchema:
+    depth: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ExtendedSchema(_Schema):
     depth: int
 
 
@@ -61,12 +67,12 @@ def test_a_subclass_inherits_the_schema_or_has_its_own():
     class Same(Parent):
         pass
 
-    @configuration_schema(_OtherSchema)
+    @configuration_schema(_ExtendedSchema)
     class Own(Parent):
         pass
 
     assert Same({"width": 4})._cfg == _Schema(4)
-    assert Own({"depth": 2})._cfg == _OtherSchema(2)
+    assert Own({"width": 4, "depth": 2})._cfg == _ExtendedSchema(4, depth=2)
     assert Parent({"width": 4})._cfg == _Schema(4)
 
 
@@ -103,3 +109,44 @@ def test_it_is_for_components_and_takes_the_dataclass():
         @configuration_schema
         class Refused(_Plain):
             pass
+
+
+def _in_the_body(schema):
+    return lambda cls: type(cls)(cls.__name__, (cls,), {"config_schema": schema, "__module__": cls.__module__})
+
+
+@pytest.mark.parametrize("declare", [configuration_schema, _in_the_body])
+def test_a_schema_that_does_not_extend_the_parents_is_refused(declare):
+    @configuration_schema(_Schema)
+    class Parent(_Plain):
+        pass
+
+    with pytest.raises(TypeError, match="_OtherSchema must extend _Schema, the schema of its parent Parent"):
+        declare(_OtherSchema)(type("Own", (Parent,), {}))({"depth": 2})
+
+
+def test_a_schema_extends_that_of_every_parent():
+    @configuration_schema(_Schema)
+    class First(_Plain):
+        pass
+
+    @configuration_schema(_OtherSchema)
+    class Second(_Plain):
+        pass
+
+    with pytest.raises(TypeError, match="must extend _OtherSchema, the schema of its parent Second"):
+        @configuration_schema(_ExtendedSchema)
+        class Both(First, Second):
+            pass
+
+
+def test_a_parent_without_options_asks_nothing_of_a_subclass():
+    @configuration_schema(NoOptions)
+    class Parent(_Plain):
+        pass
+
+    @configuration_schema(_Schema)
+    class Own(Parent):
+        pass
+
+    assert Own({"width": 4})._cfg == _Schema(4)

@@ -18,7 +18,6 @@ student comes back as it was saved.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Annotated, Any, override
 
@@ -31,6 +30,7 @@ from naavik.components import (
     ModuleResource,
     Resource,
     StatefulStep,
+    configuration_schema,
     requires_resource,
     requires_step,
     resource,
@@ -102,6 +102,7 @@ class EMATeacherConfig:
 @requires_resource("teacher", local=True, description=_DESCRIPTIONS["teacher"])
 @resource("ema_teacher", session_type=TRAINING_SESSION_TYPE)
 @resource("ema_teacher", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(EMATeacherConfig)
 class EMATeacher(ModuleResource):
     """A student trained through DDP and a teacher that follows it.
 
@@ -112,10 +113,8 @@ class EMATeacher(ModuleResource):
     alone, and only `update_teacher` changes them.
     """
 
-    config_schema = EMATeacherConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         name = self._component_name()
         student = self.get_dependency("student")
         teacher = self.get_dependency("teacher")
@@ -143,7 +142,7 @@ class EMATeacher(ModuleResource):
     def _part(self, side: str) -> nn.Module:
         """The mirrored part of the `side` ('student' or 'teacher')."""
         module = getattr(self, side)
-        path = getattr(self._cfg, f"{side}_part")
+        path = getattr(self.cfg, f"{side}_part")
         if not path:
             return module
         try:
@@ -188,8 +187,8 @@ class EMATeacher(ModuleResource):
                 if left != right:
                     raise ValueError(
                         f"{self._component_name()}: the teacher part "
-                        f"{self._cfg.teacher_part!r} and the student part "
-                        f"{self._cfg.student_part!r} differ at {kind} "
+                        f"{self.cfg.teacher_part!r} and the student part "
+                        f"{self.cfg.student_part!r} differ at {kind} "
                         f"{index}: teacher has {left}, student has {right}"
                     )
 
@@ -258,6 +257,7 @@ class EMAUpdateConfig:
 @requires_resource("optimizer")
 @requires_step("optimizer_step")
 @step("ema_update", session_type=TRAINING_SESSION_TYPE)
+@configuration_schema(EMAUpdateConfig)
 class EMAUpdate(StatefulStep):
     """Move the teacher toward the student after each optimizer step.
 
@@ -269,17 +269,15 @@ class EMAUpdate(StatefulStep):
     the schedule's length is kept in the state; see `schedules`.
     """
 
-    config_schema = EMAUpdateConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
-        self._schedule: Schedule = self._cfg.momentum
+    def __init__(self) -> None:
+        super().__init__()
+        self._schedule: Schedule = self.cfg.momentum
         self._length: int | None = None
         self.last_momentum: float | None = None
 
     @override
     def context_writes(self) -> dict[str, str]:
-        key = self._cfg.momentum_key
+        key = self.cfg.momentum_key
         return {"momentum": key} if key is not None else {}
 
     @override
@@ -291,7 +289,7 @@ class EMAUpdate(StatefulStep):
         # student did not change, so neither did the teacher. Before the
         # first update, `completed_steps - 1` is -1 and the schedule gives
         # its start: the momentum the first update will use.
-        if self._cfg.momentum_key is None:
+        if self.cfg.momentum_key is None:
             return None
         if self._length is None:
             self._length = self._schedule.length(
