@@ -1464,6 +1464,42 @@ test("a role nothing fills is filled by a component of the session from its dial
   expect(JSON.stringify(posted(sent, "/api/v1/session-edits/plan").at(-1)!.body)).toContain("optimizer");
 }, 15_000);
 
+test("a role's card opens what may fill it, each by its whole name and what it does; it is filled, or unbound, there", async () => {
+  const editing = editingBridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/catalog/components") return json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }, { name: "lr_schedule", kind: "resource" }]),
+      { ...catalogEntry("adam", "resource", "project"), summary: "Adam, with decoupled decay" },
+    ]);
+    if (url.pathname === "/api/v1/catalog/roles") return json([{ name: "lr_schedule", kind: "resource", description: null, deprecated: null }]);
+    if (url.pathname === "/api/v1/configs/resolve") {
+      // The session the edit makes: with the role bound, once it is.
+      const filler = (request.body as { overrides: { path: string; value?: { text: string } }[] }).overrides
+        .find((item) => item.path === "role_bindings.lr_schedule")?.value?.text;
+      return json({ ...VIEW, conflict: false, session: filler === undefined ? SESSION : { ...(SESSION as object), entries: [
+        ...(SESSION as { entries: unknown[] }).entries, ...(mapping([["role_bindings", mapping([["lr_schedule", scalar(filler, "str")]])]]) as unknown as { entries: unknown[] }).entries] } });
+    }
+    return editing(url, request);
+  });
+  const bound = () => lastPlan().filter((item) => item.path === "role_bindings.lr_schedule").map((item) => item.value?.text);
+  const lastPlan = () => (posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: { path: string; value?: { text: string } }[] } | undefined)?.overrides ?? [];
+  await canvasNode("train");
+  fireEvent.click(await screen.findByRole("button", { name: "Fill the role lr_schedule" }));
+  const dialog = await screen.findByRole("dialog", { name: "Role lr_schedule" });
+  const card = within(dialog).getByRole("button", { name: "Fill lr_schedule with optimizer" });
+  expect(card.textContent).toContain("Adam, with decoupled decay");
+  expect(within(dialog).queryByRole("button", { name: "Unbind" })).toBeNull();                  // nothing bound yet
+  fireEvent.click(card);
+  await waitFor(() => expect(bound()).toEqual(["optimizer"]), { timeout: 4000 });
+
+  fireEvent.click(await screen.findByRole("button", { name: "Fill the role lr_schedule" }));
+  const again = await screen.findByRole("dialog", { name: "Role lr_schedule" });
+  await waitFor(() => expect(within(again).getByRole("button", { name: "Fill lr_schedule with optimizer" }).getAttribute("aria-pressed")).toBe("true"), { timeout: 4000 });
+  fireEvent.click(within(again).getByRole("button", { name: "Unbind" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Role lr_schedule" })).toBeNull());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Fill the role lr_schedule" }).textContent).toBe("choose what fills it"), { timeout: 4000 });
+}, 15_000);
+
 describe("a key line's label", () => {
   it("names a few keys, and how many more a click lists", () => {
     expect(keysSummary(["loss", "lr"])).toBe("loss, lr");

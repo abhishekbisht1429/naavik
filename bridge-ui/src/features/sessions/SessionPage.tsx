@@ -36,14 +36,13 @@ import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
-import { type Origin, useOriginNames } from "../components/origins";
 import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS } from "./canvas";
 import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import type { Issue } from "./IssueStatus";
 import { PinDialog } from "./PinDialog";
 import { RoleDialog } from "./RoleDialog";
-import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
+import type { CanvasWiring } from "./SessionCanvas";
 import { bindRole, type Category, categoryOf, type Changes, insertion, type Pin, removal, rolesUsedIn, wire, wiringOf, unwire } from "./wiring";
 import { FILE_QUERIES } from "./SessionList";
 
@@ -709,25 +708,10 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     return listed && categoryOf(listed.kind) === pinOpen.pin.category
       && !current.components.some((item) => item.instance === listed.name) ? listed : undefined;
   })();
-  const origins = useOriginNames();
   const canvasWiring: CanvasWiring = {
     wiring,
     onPin: (consumer, pin) => imported.has(consumer) ? openInstance(consumer) : setPinOpen({ consumer, pin }),
-    choices: (category) => [
-      ...[...wiring.categories].filter(([, kind]) => kind === category).map(([instance]): FillerChoice => (
-        { value: `instance:${instance}`, label: instance, group: "In the session" })),
-      ...[...catalog.components.values()].filter((item) => categoryOf(item.kind) === category && !wiring.categories.has(item.name))
-        .map((item): FillerChoice => ({ value: `component:${item.name}`, label: item.name,
-          group: `Add: ${origins[item.origin as Origin] ?? item.origin} components` })),
-    ],
-    onChoose: (role, value) => {
-      if (value === "none") apply(bindRole(view.session, role, null));
-      else if (value.startsWith("instance:")) apply(bindRole(view.session, role, value.slice("instance:".length)));
-      else {
-        const component = catalog.components.get(value.slice("component:".length));
-        if (component) apply(bindRole(view.session, role, insert(component)));
-      }
-    },
+    onRole: setRoleOpen,
   };
   const onUndoMove = (instance: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== instance)); };
   const pending = overrides.length + moves.length + includes.length + (settingsFrom ? 1 : 0);
@@ -1189,6 +1173,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           onClose={() => setRoleOpen(null)}
           onFill={(filler) => {
             apply(bindRole(view.session, roleOpen, filler));
+            setRoleOpen(null);
+          }}
+          describe={(instance) => {
+            const component = componentOf(instance)?.component ?? drawnGraph?.nodes.find((node) => node.name === instance)?.component;
+            return component === undefined ? undefined : { component, summary: catalog.components.get(component)?.summary };
+          }}
+          onUnbind={() => {
+            apply(bindRole(view.session, roleOpen, null));
             setRoleOpen(null);
           }}
           onInsert={() => {

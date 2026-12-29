@@ -12,7 +12,7 @@
 import { Badge, Button, Checkbox, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, Tooltip, UnstyledButton } from "@mantine/core";
 import { CATEGORIES, CATEGORY_COLOURS } from "../../ui/theme";
 import { type Origin, useOriginNames } from "../components/origins";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
@@ -20,6 +20,7 @@ import type { CatalogComponent, OptionalComponent } from "../configs/catalog";
 import { freeInstanceName, freeSuffix, InstanceNameField, instanceName, instanceNameProblem } from "../configs/InstanceName";
 import type { SessionComponent } from "../configs/session";
 import { SharedFile } from "../components/SharedFile";
+import { ChoiceCard } from "./ChoiceCard";
 import { type Category, categoryOf } from "./wiring";
 
 const COLOUR: Record<Category, string> = CATEGORY_COLOURS;
@@ -39,27 +40,6 @@ export interface SharedFiles {
 function useSharedComponents(path: string | null) {
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: path ?? "" } } }, { enabled: path !== null, staleTime: 30_000 });
   return view.data?.components ?? [];
-}
-
-/** A component class as a card: its name and what it does; chosen on a click, taken on a double click. */
-function ComponentCard({ component, chosen, onChoose, onInsert, badge }: {
-  component: CatalogComponent; chosen: boolean; onChoose: () => void; onInsert: () => void;
-  /** Beside its name (where it comes from, say). */
-  badge?: ReactNode;
-}) {
-  const category = categoryOf(component.kind) ?? "resource";
-  return (
-    <UnstyledButton onClick={onChoose} onDoubleClick={onInsert} aria-label={component.name} aria-pressed={chosen}>
-      <Paper withBorder p="xs" h="100%" style={{ borderColor: chosen ? `var(--neon-contrast, var(--mantine-color-${COLOUR[category]}-5))` : undefined,
-        borderWidth: chosen ? 2 : 1 }}>
-        <Group gap={6} justify="space-between" wrap="nowrap" align="flex-start">
-          <Text size="sm" ff="monospace" fw={600} style={{ overflowWrap: "anywhere" }}>{component.name}</Text>
-          {badge}
-        </Group>
-        <Text size="xs" c="dimmed" lineClamp={3} mt={4}>{component.summary ?? ""}</Text>
-      </Paper>
-    </UnstyledButton>
-  );
 }
 
 /** An optional built-in the repository's environment cannot import: shown, not offered, saying what to install. */
@@ -228,12 +208,13 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
           <ScrollArea.Autosize mah="55vh">
             <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={isCatalog(source) ? `New ${category}s` : "Shared files"}>
               {isCatalog(source) ? found.map((component) => (
-                <ComponentCard key={component.name} component={component} chosen={chosen === component.name}
-                  onChoose={() => {
+                <ChoiceCard key={component.name} label={component.name} name={component.name} summary={component.summary}
+                  category={categoryOf(component.kind) ?? "resource"} chosen={chosen === component.name}
+                  onClick={() => {
                     setChosen(component.name);
                     setSuffix(freeSuffix(component.name, components));
                   }}
-                  onInsert={() => onPick(component, freeInstanceName(component.name, components))} />
+                  onDoubleClick={() => onPick(component, freeInstanceName(component.name, components))} />
               )).concat(notInstalled.map((component) => <UnavailableCard key={`unavailable-${component.name}`} component={component} />))
                 : files.map((path) => (
                 <FileCard key={path} path={path} chosen={chosen === path} included={included.has(path)}

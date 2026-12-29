@@ -267,8 +267,8 @@ test("components are inserted and wired pin to pin; a role's selector says what 
   await drag("integration_ddp_model", "data_manager", "ddp");
   await expect(changes.getByText("data_manager.dependency_bindings.ddp")).toBeVisible();
 
-  // A role unbound from its selector.
+  // A role unbound from its dialog, opened from its card.
   await canvas.getByLabel("Fill the role dataset", { exact: true }).click();
-  await page.getByRole("option", { name: "None (unbind)" }).click();
+  await page.getByRole("dialog", { name: "Role dataset", exact: true }).getByRole("button", { name: "Unbind" }).click();
   await expect(changes.getByText("role_bindings.dataset")).toBeVisible();
 });

@@ -9,11 +9,11 @@
 import "@xyflow/react/dist/style.css";
 import "./SessionCanvas.css";
 
-import { ActionIcon, Badge, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Badge, Button, Group, List, Modal, Paper, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useShownScheme } from "../../ui/appearance";
 import { ARROW_COLOURS, KIND_EDGES } from "../../ui/sessionPalette";
 import { CATEGORY_COLOURS, FAULT_BORDER } from "../../ui/theme";
-import { IconListDetails } from "@tabler/icons-react";
+import { IconListDetails, IconSelector } from "@tabler/icons-react";
 import {
   Background,
   BackgroundVariant,
@@ -46,7 +46,7 @@ import type { Point } from "./routes";
 import { useRoutes } from "./useRoutes";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side, RUN_ORDER } from "./canvas";
-import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
+import { type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
   node: CanvasNode;
@@ -57,23 +57,13 @@ type Data = {
   onOpen: (node: CanvasNode) => void;
 };
 
-/** A role's filler, as its selector offers it: an instance of the session
- * (`instance:`), a catalog component to add (`component:`), or none. */
-export interface FillerChoice {
-  value: string;
-  label: string;
-  group: string;
-}
-
 /** What the nodes need to draw their pins and roles. */
 export interface CanvasWiring {
   wiring: Wiring;
   /** An input pin clicked: `consumer`'s pin `pin`. */
   onPin: (consumer: string, pin: Pin) => void;
-  /** The fillers a role's selector offers, for a category. */
-  choices: (category: Category) => FillerChoice[];
-  /** A filler chosen in a role's selector (a `FillerChoice.value`). */
-  onChoose: (role: string, value: string) => void;
+  /** A role opened, to choose what fills it (left out: its roles are not filled here). */
+  onRole?: (role: string) => void;
 }
 
 const WiringContext = createContext<CanvasWiring | null>(null);
@@ -257,26 +247,17 @@ function useRoleTitle(role: string, filler: string | null) {
   };
 }
 
-/** What fills a role, chosen. */
-function RoleSelector({ role, category, filler }: { role: string; category: Category; filler: string | null }) {
-  const context = useContext(WiringContext);
-  if (!context) return null;
-  const current = filler ? `instance:${filler}` : null;
+/** What a role's card is clicked for: its dialog, where what fills it is chosen. */
+function RoleSelector({ role, filler, width }: { role: string; filler: string | null; width?: number }) {
+  const onRole = useContext(WiringContext)?.onRole;
+  if (!onRole) return null;
   return (
-    <Stack gap={2} className="nodrag" onClick={(event) => event.stopPropagation()}>
-      <Select size="xs" aria-label={`Fill the role ${role}`} placeholder="choose what fills it" value={current}
-        data={groupedChoices(context.choices(category), current, filler)} searchable comboboxProps={{ withinPortal: true }}
-        onChange={(value) => value && value !== current && context.onChoose(role, value)} />
-    </Stack>
+    <Button size="compact-xs" variant="default" fullWidth={width === undefined} w={width} className="nodrag" justify="space-between"
+      aria-label={`Fill the role ${role}`} title={filler ? `${role} is filled by ${filler}: choose another` : `Choose what fills ${role}`}
+      rightSection={<IconSelector size={12} />} onClick={(event) => { event.stopPropagation(); onRole(role); }}>
+      {filler ? "change" : "choose what fills it"}
+    </Button>
   );
-}
-
-function groupedChoices(choices: FillerChoice[], current: string | null, filler: string | null) {
-  const all = current && !choices.some((choice) => choice.value === current)
-    ? [{ value: current, label: filler!, group: "In the session" }, ...choices] : choices;
-  const groups = [...new Set(all.map((choice) => choice.group))];
-  return [...groups.map((group) => ({ group, items: all.filter((choice) => choice.group === group).map(({ value, label }) => ({ value, label })) })),
-    { group: "", items: [{ value: "none", label: "None (unbind)" }] }];
 }
 
 const SIDES: Record<Side, Position> = { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right };
@@ -492,15 +473,10 @@ function Box({ data }: NodeProps<Node<Data>>) {
             </Stack>
           </UnstyledButton>
         )}
-        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler} />}
+        {node.role && <RoleSelector role={node.role} filler={filler} />}
       </Stack>
     </>
   );
-}
-
-/** A drawn component's category, from its kind on the canvas. */
-function categoryOfNode(node: CanvasNode): Category {
-  return node.kind === "step" ? "step" : node.kind === "hook" || node.kind === "session-hook" ? "hook" : "resource";
 }
 
 /** A hook around the steps: a bar where its callback runs before them (its
@@ -547,7 +523,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
 const BAR = { background: FILL.hook, borderBottom: `1px solid ${KIND_EDGES.hook}`,
   borderRadius: "var(--mantine-radius-md) var(--mantine-radius-md) 0 0" } as const;
 
-/** A hook role's selector in its frame's title, on one line. */
+/** A hook role and what opens it in its frame's title, on one line. */
 function FrameRole({ role, filler }: { role: string; filler: string }) {
   const context = useContext(WiringContext);
   const title = useRoleTitle(role, filler);
@@ -555,9 +531,7 @@ function FrameRole({ role, filler }: { role: string; filler: string }) {
   return (
     <Group gap={4} wrap="nowrap" className="nodrag" onClick={(event) => event.stopPropagation()}>
       <div style={{ background: title.background, padding: "1px 6px", borderRadius: "var(--mantine-radius-sm)" }}>{title.text}</div>
-      <Select size="xs" w={170} aria-label={`Fill the role ${role}`} value={`instance:${filler}`}
-        data={groupedChoices(context.choices("hook"), `instance:${filler}`, filler)} searchable comboboxProps={{ withinPortal: true }}
-        onChange={(value) => value && value !== `instance:${filler}` && context.onChoose(role, value)} />
+      <RoleSelector role={role} filler={filler} width={170} />
     </Group>
   );
 }

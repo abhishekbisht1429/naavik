@@ -304,7 +304,6 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
                 choose(consumer);
                 if (mayChange(consumer)) setPin({ consumer, pin: input });
               },
-              choices: () => [], onChoose: () => {},
             }}
             onWire={(filler, consumer, input) => {
               const owner = componentNamed(consumer);

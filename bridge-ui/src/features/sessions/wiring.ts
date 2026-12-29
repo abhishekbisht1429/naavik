@@ -11,7 +11,7 @@
  *
  * A role object stands for a declared role, or a name bound in
  * `role_bindings`, that the session needs or binds: one per role, drawn as
- * its filler (or unfilled) with a selector of valid fillers. */
+ * its filler (or unfilled), its card opening what may fill it (`RoleDialog`). */
 
 import type { Catalog, CatalogComponent } from "../configs/catalog";
 import { addressOf, type ConfigNode, nodeAt, type Override, type Path, type SessionComponent } from "../configs/session";
