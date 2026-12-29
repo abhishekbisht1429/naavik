@@ -130,7 +130,7 @@ class DataManager(StatefulResource, EpochSource):
 
     def __init__(self) -> None:
         super().__init__()
-        settings = self._cfg
+        settings = self.cfg
         self._batch_size = settings.batch_size
         self._num_workers = settings.num_workers
         self._pin_memory = settings.pin_memory
@@ -305,7 +305,7 @@ class AnalysisDataManager(Resource, EpochSource):
 
     def __init__(self) -> None:
         super().__init__()
-        settings = self._cfg
+        settings = self.cfg
         self._batch_size = settings.batch_size
         self._num_workers = settings.num_workers
         self._pin_memory = settings.pin_memory

@@ -147,17 +147,17 @@ class ModulePart(ModuleResource):
                 "which is not an nn.Module"
             )
         self.module = self._select_submodule(source)
-        if not callable(getattr(self.module, self._cfg.method, None)):
+        if not callable(getattr(self.module, self.cfg.method, None)):
             raise ValueError(
                 f"{name}.method: {type(self.module).__name__} has no method "
-                f"{self._cfg.method!r}"
+                f"{self.cfg.method!r}"
             )
-        self._frozen_module_names = freeze(self, self._cfg.frozen, f"{name}.frozen")
+        self._frozen_module_names = freeze(self, self.cfg.frozen, f"{name}.frozen")
         self.train(self.training)
 
     def train(self, mode: bool = True) -> "ModulePart":
         super().train(mode)
-        if mode and self._cfg.frozen_eval:
+        if mode and self.cfg.frozen_eval:
             keep_frozen_in_eval(self, self._frozen_module_names)
         return self
 
@@ -170,7 +170,7 @@ class ModulePart(ModuleResource):
         name = self._component_name()
         current: Any = source
         walked = getattr(source, "name", "source")
-        for attribute in self._cfg.submodule.split(".") if self._cfg.submodule else ():
+        for attribute in self.cfg.submodule.split(".") if self.cfg.submodule else ():
             try:
                 child = getattr(current, attribute)
             except AttributeError:
@@ -193,7 +193,7 @@ class ModulePart(ModuleResource):
         return current
 
     def forward(self, *args: Any, **kwargs: Any) -> Any:
-        return getattr(self.module, self._cfg.method)(*args, **kwargs)
+        return getattr(self.module, self.cfg.method)(*args, **kwargs)
 
 
 # -- backbone_with_head (and fine_tuned_model, its former name) -----------
@@ -298,7 +298,7 @@ class BackboneWithHead(ModuleResource):
         self.train(self.training)
 
     def _pool_mode(self) -> str | None:
-        return self._cfg.pool
+        return self.cfg.pool
 
     def _check_pool(self) -> None:
         mode = self._pool_mode()
@@ -324,12 +324,12 @@ class BackboneWithHead(ModuleResource):
         """Freeze the matching backbone parameters; return the backbone
         submodules left with no trainable parameter, outermost only."""
         return freeze(
-            self.backbone, self._cfg.frozen, f"{self._component_name()}.frozen",
+            self.backbone, self.cfg.frozen, f"{self._component_name()}.frozen",
         )
 
     def train(self, mode: bool = True) -> "BackboneWithHead":
         super().train(mode)
-        if mode and self._cfg.frozen_eval:
+        if mode and self.cfg.frozen_eval:
             keep_frozen_in_eval(self.backbone, self._frozen_module_names)
         return self
 
@@ -377,7 +377,7 @@ class BackboneWithHead(ModuleResource):
         return (tokens * kept).sum(dim=1) / counts
 
     def _select(self, output: Any) -> Any:
-        selector = self._cfg.backbone_output
+        selector = self.cfg.backbone_output
         if selector is None:
             return output
         name = f"{self._component_name()}.backbone_output"

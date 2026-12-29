@@ -97,20 +97,20 @@ class NormalizeImages(Step):
 
     @override
     def context_reads(self) -> dict[str, str]:
-        return {self._cfg.input: self._cfg.input}
+        return {self.cfg.input: self.cfg.input}
 
     @override
     def context_writes(self) -> dict[str, str]:
-        return {self._cfg.output: self._cfg.output}
+        return {self.cfg.output: self.cfg.output}
 
     @override
     def run(self, session: Session, /, *args: Any, **reads: Any) -> Any:
-        images = reads[self._cfg.input]
+        images = reads[self.cfg.input]
         if isinstance(images, (list, tuple)):
             # The view batches of `transform: views`, each normalized alike.
             if not images:
                 raise TypeError(
-                    f"{self.name}.input '{self._cfg.input}' is an empty list "
+                    f"{self.name}.input '{self.cfg.input}' is an empty list "
                     "of view batches"
                 )
             return [self._normalized(view) for view in images]
@@ -119,7 +119,7 @@ class NormalizeImages(Step):
     def _normalized(self, images: Any) -> torch.Tensor:
         if not isinstance(images, torch.Tensor) or images.dtype != torch.uint8:
             raise TypeError(
-                f"{self.name}.input '{self._cfg.input}' must be a uint8 "
+                f"{self.name}.input '{self.cfg.input}' must be a uint8 "
                 "tensor of images; got "
                 + (
                     f"a {images.dtype} tensor"

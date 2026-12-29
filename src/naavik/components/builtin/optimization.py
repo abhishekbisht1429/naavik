@@ -473,7 +473,7 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
 
     def __init__(self) -> None:
         super().__init__()
-        self._settings: _OptimizerSettings = self._cfg.settings
+        self._settings: _OptimizerSettings = self.cfg.settings
         self._optimizer = None
         self._lr_scheduler = None
         self._grad_scaler = None
@@ -1415,7 +1415,7 @@ class Backward(Step):
 
     @override
     def context_reads(self) -> dict[str, str]:
-        return {"loss": self._cfg.loss_key}
+        return {"loss": self.cfg.loss_key}
 
     @override
     def run(self, session: Session, loss: Any) -> None:
@@ -1530,10 +1530,10 @@ class FreezeGradients(GradientProcessor):
 
     @override
     def run(self, session: Session) -> None:
-        if not self._patterns_checked and self._cfg.rules:
+        if not self._patterns_checked and self.cfg.rules:
             optimizer = self.get_dependency("optimizer")
             names = optimizer.parameter_names()
-            for index, rule in enumerate(self._cfg.rules):
+            for index, rule in enumerate(self.cfg.rules):
                 check_patterns_match(
                     rule["match"], names,
                     f"freeze_gradients.rules[{index}].match",
@@ -1549,7 +1549,7 @@ class FreezeGradients(GradientProcessor):
     @override
     def process(self, session, named_parameters) -> None:
         active = [
-            rule["match"] for rule in self._cfg.rules
+            rule["match"] for rule in self.cfg.rules
             if session.iteration <= rule["until_iteration"]
         ]
         if not active:
@@ -1610,7 +1610,7 @@ class ClipGradients(GradientProcessor):
 
     @override
     def process(self, session, named_parameters) -> None:
-        cfg = self._cfg
+        cfg = self.cfg
         if cfg.max_norm is None and not cfg.track_norm:
             return
         parameters = [parameter for _, parameter in named_parameters]

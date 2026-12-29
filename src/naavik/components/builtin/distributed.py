@@ -137,7 +137,7 @@ class DDPResource(Resource):
         # The config as given: the engine reads it back (`config`) to
         # decide a resumed launch's topology.
         self._config = config = self._given_config
-        settings = self._cfg
+        settings = self.cfg
         self._world_size = settings.world_size
         self._backend = settings.backend
         self._rank = rank

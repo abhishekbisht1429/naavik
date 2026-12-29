@@ -128,9 +128,9 @@ class LayerInspector(Resource):
 
     def __init__(self) -> None:
         super().__init__()
-        self._name_patterns = list(self._cfg.compiled_patterns)
-        self._module_types = self._cfg.resolved_types
-        self._always_call = self._cfg.always_call
+        self._name_patterns = list(self.cfg.compiled_patterns)
+        self._module_types = self.cfg.resolved_types
+        self._always_call = self.cfg.always_call
 
         self._matched_layer_names: tuple[str, ...] = ()
         self._layers: dict[str, nn.Module] = {}

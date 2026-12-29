@@ -511,7 +511,7 @@ it lives in the context. The built-in `backward` does this for `loss_key`:
 
 ```python
 def context_reads(self):
-    return {"loss": self._cfg.loss_key}
+    return {"loss": self.cfg.loss_key}
 
 def run(self, session, loss): ...
 ```

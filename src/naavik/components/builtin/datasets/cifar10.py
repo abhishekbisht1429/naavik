@@ -50,9 +50,9 @@ class CIFAR10(TorchvisionDataset):
 
     def _build_source(self) -> Any:
         return datasets.CIFAR10(
-            root=self._cfg.root,
-            train=self._cfg.split == "train",
-            download=self._cfg.download,
+            root=self.cfg.root,
+            train=self.cfg.split == "train",
+            download=self.cfg.download,
         )
 
     def train_transform(self, size: int) -> list[Callable[[Any], Any]]:

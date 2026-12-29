@@ -84,12 +84,13 @@ at save time exists again at load time:
 ```python
 @requires_resource("text_encoder")
 @resource("model")
+@configuration_schema(CaptionedImageModelConfig)     # its settings: see below
 class CaptionedImageModel(ModuleResource):
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self):
+        super().__init__()
         self.text_encoder = self.get_dependency("text_encoder")
         dim = self.text_encoder.embed_dim
-        self.head = nn.Linear(2 * dim, self._config["num_classes"])
+        self.head = nn.Linear(2 * dim, self.cfg.num_classes)
 ```
 
 What `get_dependency` hands out is recorded, so the framework knows the two
@@ -178,7 +179,7 @@ holding one privately.
 
 A component declares what it can be configured with as a dataclass, with
 `@configuration_schema`. The framework parses the configuration mapping into
-`self._cfg` *before* `__init__` runs, so the constructor takes no `config` and
+`self.cfg` *before* `__init__` runs, so the constructor takes no `config` and
 the component does not check keys by hand:
 
 ```python
@@ -198,39 +199,29 @@ class TextEncoder(ModuleResource):
     def __init__(self):
         super().__init__()
         self.attention = nn.MultiheadAttention(
-            self._cfg.embed_dim, self._cfg.num_heads,
+            self.cfg.embed_dim, self.cfg.num_heads,
         )
 ```
 
 The decorator (from `naavik.components`, above or below `@resource`, `@step`
-or `@hook`) sets the class attribute `config_schema`; `config_schema =
-EncoderConfig` in the class body is the same declaration, and a class with
-both is refused. The decorator refuses a schema that is not a dataclass, or
-has a reserved field name, where the class is defined; set in the body, that is
-found when a configuration is first parsed.
+or `@hook`) sets the class attribute `config_schema`. It refuses a schema that
+is not a dataclass, or has a reserved field name, where the class is defined.
 
-`self._cfg` is the supported way for a component's own code to read its
-settings, despite the underscore: it is not for other components, which should
-be given a property for each value they need. Replacing it (`self._cfg = ...`)
-is refused, since the settings would be lost; freeze the dataclass to protect
-the fields too. A component without a schema may use the name as it likes.
+`self.cfg` is for the component's own code. Give other components a property
+for each value they need, so that a setting can be renamed without changing
+them. Replacing it (`self.cfg = ...`) is refused, since the settings would be
+lost; freeze the dataclass to protect the fields too. A component without a
+schema may use the name as it likes. To have an editor complete the settings,
+annotate it in the class body: `cfg: EncoderConfig`.
 
 A component with nothing to configure takes no `config` either and needs no
 schema: its entry is `{}`, any key in it is refused, and it needs no entry at
 all when another component requires it.
 
-A constructor with a positional parameter is still handed the mapping, as
-every constructor used to be: `__init__(self, config=None)` passes it on with
-`super().__init__(config)`, which sets `self._cfg`. That works above any
-component, also one whose own constructor takes no `config` (the built-ins):
-it is parsed before the parent's constructor runs. The other way round, a
-parent that requires `config` (`def __init__(self, config)`) needs a subclass
-that takes it and passes it on.
-
 ### A subclass with more settings
 
 A subclass inherits the schema. Given its own, that one replaces the
-inherited one and is what `self._cfg` holds for both constructors, so it must
+inherited one and is what `self.cfg` holds for both constructors, so it must
 extend the parent's (a parent schema without fields asks nothing):
 
 ```python
@@ -250,7 +241,7 @@ class DeepEncoder(TextEncoder):
     def __init__(self):
         super().__init__()
         self.layers = nn.ModuleList(
-            nn.Linear(self._cfg.embed_dim, self._cfg.embed_dim) for _ in range(self._cfg.depth)
+            nn.Linear(self.cfg.embed_dim, self.cfg.embed_dim) for _ in range(self.cfg.depth)
         )
 ```
 
@@ -269,14 +260,14 @@ annotated as a `tuple` accepts a YAML list. Every failure is raised as
 `Invalid <component> config: ...`.
 
 `self._config` remains the raw mapping, because that is what a checkpoint
-replays to rebuild the component; `self._cfg` is a derived view.
+replays to rebuild the component; `self.cfg` is a derived view.
 
 Without a schema, a constructor that takes `config` is handed its mapping as
 written and nothing is checked: the catalog exports its config as untyped, and the bridge
 editor offers any key, or the whole entry as YAML, but cannot know which keys
 it needs, their types, defaults or meaning. Adding a schema later does not
 require changing the constructor: `__init__(self, config)` still receives the
-mapping, and `self._cfg` is added beside it.
+mapping, and `self.cfg` is added beside it.
 
 The annotations are the one declaration of each key's type: the parser
 checks every given value against them once `__post_init__` has accepted it,
@@ -305,6 +296,30 @@ built-ins are refused (`ValueError`) on a value their annotation does not
 admit. A project's component whose value does not match its own annotation
 still builds, with a `FutureWarning` (it will be refused in a future
 release); an annotation the checker cannot read is not checked.
+
+### Deprecated forms
+
+These still work. The first two warn (`FutureWarning`) when a session builds or
+restores the component, naming the class to change; the third where it is used:
+
+| Deprecated | Write |
+|---|---|
+| `config_schema = EncoderConfig` in the class body | `@configuration_schema(EncoderConfig)` above the class (a class with both is refused) |
+| a constructor that takes the configuration, `__init__(self, config)` | `__init__(self)`, reading `self.cfg` |
+| `self._cfg` | `self.cfg` |
+
+A constructor with a positional parameter is handed the mapping, and passes it
+on with `super().__init__(config)`, which sets `self.cfg`. That works above any
+component, also one whose own constructor takes no `config` (the built-ins):
+it is parsed before the parent's constructor runs. The other way round, a
+parent that requires `config` (`def __init__(self, config)`) needs a subclass
+that takes it and passes it on. Such a constructor may keep an object of its
+own in `self.cfg` (with a warning), except above a built-in, which reads its
+settings there.
+
+Arguments other than the configuration are not deprecated: they are for a
+component built in Python and registered with the session. Nothing in a session
+file fills them.
 
 ## Missing-dependency errors
 

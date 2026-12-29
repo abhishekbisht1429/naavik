@@ -170,10 +170,10 @@ class Logger(LifecycleHook, ExtendableComponent):
     def __init__(self) -> None:
         super().__init__()
         self._config = self._given_config
-        self.call_every = self._cfg.log_every
+        self.call_every = self.cfg.log_every
         # The configured path (None: stdout), and the stream written to,
         # which is stdout whenever no file is open.
-        self._log_path = self._cfg.log_file
+        self._log_path = self.cfg.log_file
         self._log_file = sys.stdout
 
     def pre_session(self, session: Session) -> Any:
@@ -233,7 +233,7 @@ class Logger(LifecycleHook, ExtendableComponent):
             )
         self._parse_config_schema(config)
         self._config = deepcopy(dict(config))
-        self.call_every = self._cfg.log_every
+        self.call_every = self.cfg.log_every
 
 
 @rank_zero_only
@@ -257,16 +257,16 @@ class Tensorboard(Resource):
         return self._tb_summary_writer
 
     def setup(self, session: Session):
-        serve = self._cfg.serve
+        serve = self.cfg.serve
         if serve:
-            logdir = self._cfg.logdir
+            logdir = self.cfg.logdir
             if logdir is None:
                 logdir = session.session_config.session_dir
             tensorboard_args = [
                 "tensorboard",
                 "--logdir", logdir,
-                "--host", self._cfg.host,
-                "--port", str(self._cfg.port),
+                "--host", self.cfg.host,
+                "--port", str(self.cfg.port),
             ]
             print("Tensorboard Arguments: ", " ".join(tensorboard_args))
             self._tb_process = subprocess.Popen(tensorboard_args)
@@ -420,12 +420,12 @@ class TensorboardSummaries(LifecycleHook):
 
     def __init__(self) -> None:
         super().__init__()
-        self.call_every = self._cfg.call_every
+        self.call_every = self.cfg.call_every
 
     @override
     def context_reads(self) -> dict[str, str]:
         # Keys need not be identifiers, so values arrive by key.
-        return {key: key for key in dict.fromkeys(self._cfg.scalars.values())}
+        return {key: key for key in dict.fromkeys(self.cfg.scalars.values())}
 
     def pre_session(self, session: Session) -> None:
         pass
@@ -446,10 +446,10 @@ class TensorboardSummaries(LifecycleHook):
                 "is not set up"
             )
         step = session.iteration
-        for tag, key in self._cfg.scalars.items():
+        for tag, key in self.cfg.scalars.items():
             for name, value in scalar_pairs(tag, reads[key]):
                 writer.add_scalar(name, value, step)
-        if self._cfg.optimizer:
+        if self.cfg.optimizer:
             for name, value in self._optimizer_scalars(session):
                 writer.add_scalar(name, value, step)
 
@@ -506,7 +506,7 @@ class Timer(LifecycleHook):
 
     def __init__(self) -> None:
         super().__init__()
-        self.call_every = self._cfg.call_every
+        self.call_every = self.cfg.call_every
         self._session_start = None
         self._iter_start = None
 

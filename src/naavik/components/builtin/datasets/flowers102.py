@@ -44,7 +44,7 @@ class Flowers102(TorchvisionDataset):
 
     def _build_source(self) -> Any:
         return datasets.Flowers102(
-            root=self._cfg.root,
-            split=self._cfg.split,
-            download=self._cfg.download,
+            root=self.cfg.root,
+            split=self.cfg.split,
+            download=self.cfg.download,
         )

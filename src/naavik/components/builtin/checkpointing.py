@@ -100,7 +100,7 @@ class Checkpointer(LifecycleHook, Stateful, ExtendableComponent):
         super().__init__()
         self._config = self._given_config
         self._checkpoints_dir = None
-        self.call_every = self._cfg.checkpoint_every
+        self.call_every = self.cfg.checkpoint_every
 
     @override
     def pre_session(self, session: Session) -> Any:
@@ -173,7 +173,7 @@ class Checkpointer(LifecycleHook, Stateful, ExtendableComponent):
             )
         self._parse_config_schema(config)
         self._config = deepcopy(dict(config))
-        self.call_every = self._cfg.checkpoint_every
+        self.call_every = self.cfg.checkpoint_every
 
     @staticmethod
     def save_checkpoint(session: Session, path) -> str:

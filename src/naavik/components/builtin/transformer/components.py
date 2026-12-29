@@ -200,42 +200,42 @@ class ConvPatchEmbedding(ModuleResource):
     def __init__(self) -> None:
         super().__init__()
         self.projection = nn.Conv2d(
-            self._cfg.in_channels,
-            self._cfg.embed_dim,
-            kernel_size=self._cfg.patch_size,
-            stride=self._cfg.patch_size,
-            bias=self._cfg.bias,
+            self.cfg.in_channels,
+            self.cfg.embed_dim,
+            kernel_size=self.cfg.patch_size,
+            stride=self.cfg.patch_size,
+            bias=self.cfg.bias,
         )
 
     @property
     def in_channels(self) -> int:
-        return self._cfg.in_channels
+        return self.cfg.in_channels
 
     @property
     def patch_size(self) -> tuple[int, int]:
-        return self._cfg.patch_size
+        return self.cfg.patch_size
 
     @property
     def embed_dim(self) -> int:
-        return self._cfg.embed_dim
+        return self.cfg.embed_dim
 
     def grid_size(self, height: int, width: int) -> tuple[int, int]:
         """Number of patches along each spatial dimension for an input size."""
-        patch_h, patch_w = self._cfg.patch_size
+        patch_h, patch_w = self.cfg.patch_size
         if height % patch_h != 0 or width % patch_w != 0:
             raise ValueError(
                 f"Image dimensions ({height}, {width}) must be divisible by "
-                f"patch size {self._cfg.patch_size}."
+                f"patch size {self.cfg.patch_size}."
             )
         return height // patch_h, width // patch_w
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
         if images.ndim != 4:
             raise ValueError(f"Expected [B, C, H, W], got {tuple(images.shape)}")
-        if images.shape[1] != self._cfg.in_channels:
+        if images.shape[1] != self.cfg.in_channels:
             raise ValueError(
                 f"Input has {images.shape[1]} channels but expected "
-                f"{self._cfg.in_channels}"
+                f"{self.cfg.in_channels}"
             )
         self.grid_size(images.shape[2], images.shape[3])
 
@@ -292,37 +292,37 @@ class LearnedPositionalEmbedding2D(ModuleResource):
 
     def __init__(self) -> None:
         super().__init__()
-        grid_h, grid_w = self._cfg.grid_size
+        grid_h, grid_w = self.cfg.grid_size
         self.table = nn.Parameter(
-            torch.zeros(1, grid_h * grid_w, self._cfg.embed_dim)
+            torch.zeros(1, grid_h * grid_w, self.cfg.embed_dim)
         )
-        if self._cfg.init == "trunc_normal":
-            nn.init.trunc_normal_(self.table, std=self._cfg.init_std)
+        if self.cfg.init == "trunc_normal":
+            nn.init.trunc_normal_(self.table, std=self.cfg.init_std)
 
     @property
     def grid_size(self) -> tuple[int, int]:
-        return self._cfg.grid_size
+        return self.cfg.grid_size
 
     @property
     def embed_dim(self) -> int:
-        return self._cfg.embed_dim
+        return self.cfg.embed_dim
 
     def embeddings(self, grid_size: Sequence[int]) -> torch.Tensor:
         """The `(1, h * w, embed_dim)` table resized to `grid_size`."""
         grid_h, grid_w = _pair(tuple(grid_size), "grid_size")
-        if (grid_h, grid_w) == self._cfg.grid_size:
+        if (grid_h, grid_w) == self.cfg.grid_size:
             return self.table
 
         table = self.table.transpose(1, 2).reshape(
-            1, self._cfg.embed_dim, *self._cfg.grid_size
+            1, self.cfg.embed_dim, *self.cfg.grid_size
         )
         align_corners = (
-            None if self._cfg.interpolation_mode == "nearest" else False
+            None if self.cfg.interpolation_mode == "nearest" else False
         )
         table = functional.interpolate(
             table,
             size=(grid_h, grid_w),
-            mode=self._cfg.interpolation_mode,
+            mode=self.cfg.interpolation_mode,
             align_corners=align_corners,
         )
         return table.flatten(2).transpose(1, 2)
@@ -333,7 +333,7 @@ class LearnedPositionalEmbedding2D(ModuleResource):
             grid_size: Sequence[int],
     ) -> torch.Tensor:
         embeddings = self.embeddings(grid_size)
-        _check_token_shape(tokens, embeddings, self._cfg.embed_dim)
+        _check_token_shape(tokens, embeddings, self.cfg.embed_dim)
         return tokens + embeddings
 
 
@@ -367,7 +367,7 @@ class SinusoidalPositionalEmbedding2D(ModuleResource):
 
     @property
     def embed_dim(self) -> int:
-        return self._cfg.embed_dim
+        return self.cfg.embed_dim
 
     def embeddings(
             self,
@@ -378,9 +378,9 @@ class SinusoidalPositionalEmbedding2D(ModuleResource):
     ) -> torch.Tensor:
         """The `(1, h * w, embed_dim)` embeddings for `grid_size`."""
         grid_h, grid_w = _pair(tuple(grid_size), "grid_size")
-        quarter = self._cfg.embed_dim // 4
+        quarter = self.cfg.embed_dim // 4
         omega = torch.arange(quarter, device=device, dtype=torch.float64) / quarter
-        omega = 1.0 / (self._cfg.temperature ** omega)
+        omega = 1.0 / (self.cfg.temperature ** omega)
 
         rows = torch.arange(grid_h, device=device, dtype=torch.float64)
         cols = torch.arange(grid_w, device=device, dtype=torch.float64)
@@ -403,7 +403,7 @@ class SinusoidalPositionalEmbedding2D(ModuleResource):
             device=tokens.device,
             dtype=tokens.dtype,
         )
-        _check_token_shape(tokens, embeddings, self._cfg.embed_dim)
+        _check_token_shape(tokens, embeddings, self.cfg.embed_dim)
         return tokens + embeddings
 
 
@@ -453,28 +453,28 @@ class TorchTransformerEncoder(ModuleResource):
     def __init__(self) -> None:
         super().__init__()
         layer = nn.TransformerEncoderLayer(
-            d_model=self._cfg.embed_dim,
-            nhead=self._cfg.num_heads,
-            dim_feedforward=self._cfg.dim_feedforward,
-            dropout=self._cfg.dropout,
-            activation=self._cfg.activation,
-            layer_norm_eps=self._cfg.layer_norm_eps,
+            d_model=self.cfg.embed_dim,
+            nhead=self.cfg.num_heads,
+            dim_feedforward=self.cfg.dim_feedforward,
+            dropout=self.cfg.dropout,
+            activation=self.cfg.activation,
+            layer_norm_eps=self.cfg.layer_norm_eps,
             batch_first=True,
-            norm_first=self._cfg.norm_first,
+            norm_first=self.cfg.norm_first,
         )
         self.encoder = nn.TransformerEncoder(
             layer,
-            num_layers=self._cfg.num_layers,
+            num_layers=self.cfg.num_layers,
             norm=(
-                nn.LayerNorm(self._cfg.embed_dim, eps=self._cfg.layer_norm_eps)
-                if self._cfg.final_norm else None
+                nn.LayerNorm(self.cfg.embed_dim, eps=self.cfg.layer_norm_eps)
+                if self.cfg.final_norm else None
             ),
             enable_nested_tensor=False,
         )
 
     @property
     def embed_dim(self) -> int:
-        return self._cfg.embed_dim
+        return self.cfg.embed_dim
 
     def forward(
             self,
@@ -526,16 +526,16 @@ class AttentionPooling(ModuleResource):
     def __init__(self) -> None:
         super().__init__()
         self.attention = nn.MultiheadAttention(
-            self._cfg.embed_dim,
-            self._cfg.num_heads,
-            dropout=self._cfg.dropout,
-            bias=self._cfg.bias,
+            self.cfg.embed_dim,
+            self.cfg.num_heads,
+            dropout=self.cfg.dropout,
+            bias=self.cfg.bias,
             batch_first=True,
         )
 
     @property
     def embed_dim(self) -> int:
-        return self._cfg.embed_dim
+        return self.cfg.embed_dim
 
     def forward(
             self,
@@ -548,8 +548,8 @@ class AttentionPooling(ModuleResource):
             key=tokens,
             value=tokens,
             key_padding_mask=key_padding_mask,
-            need_weights=self._cfg.need_weights,
-            average_attn_weights=self._cfg.average_attn_weights,
+            need_weights=self.cfg.need_weights,
+            average_attn_weights=self.cfg.average_attn_weights,
         )
         return pooled
 
@@ -578,13 +578,13 @@ class LearnedPoolingQuery(ModuleResource):
     def __init__(self) -> None:
         super().__init__()
         self.queries = nn.Parameter(
-            torch.zeros(1, self._cfg.num_queries, self._cfg.embed_dim)
+            torch.zeros(1, self.cfg.num_queries, self.cfg.embed_dim)
         )
-        nn.init.trunc_normal_(self.queries, std=self._cfg.init_std)
+        nn.init.trunc_normal_(self.queries, std=self.cfg.init_std)
 
     @property
     def embed_dim(self) -> int:
-        return self._cfg.embed_dim
+        return self.cfg.embed_dim
 
     def forward(
             self,
@@ -654,17 +654,17 @@ class ConditionedPoolingQuery(ModuleResource):
 
     def __init__(self) -> None:
         super().__init__()
-        embed_dim = self._cfg.embed_dim
+        embed_dim = self.cfg.embed_dim
 
         self.encoders = nn.ModuleDict()
-        for name, spec in self._cfg.inputs.items():
+        for name, spec in self.cfg.inputs.items():
             checked_name = self._checked_name(name)
             self.encoders[checked_name] = self._checked_encoder(
                 checked_name,
                 self._build_encoder(checked_name, spec),
             )
 
-        activation = self._cfg.activation
+        activation = self.cfg.activation
         make_activation = (
             None
             if activation is None or activation == "none"
@@ -672,7 +672,7 @@ class ConditionedPoolingQuery(ModuleResource):
         )
         dims = [
             len(self.encoders) * embed_dim,
-            *self._cfg.hidden_dims,
+            *self.cfg.hidden_dims,
             embed_dim,
         ]
         layers: list[nn.Module] = []
@@ -730,16 +730,16 @@ class ConditionedPoolingQuery(ModuleResource):
         # the rest are checked on their first forward pass.
         for attribute in ("embed_dim", "out_features"):
             declared = getattr(encoder, attribute, None)
-            if isinstance(declared, int) and declared != self._cfg.embed_dim:
+            if isinstance(declared, int) and declared != self.cfg.embed_dim:
                 raise ValueError(
                     f"encoders.{name} has {attribute}={declared}, but must "
-                    f"produce {self._cfg.embed_dim} features"
+                    f"produce {self.cfg.embed_dim} features"
                 )
         return encoder
 
     @property
     def embed_dim(self) -> int:
-        return self._cfg.embed_dim
+        return self.cfg.embed_dim
 
     @property
     def input_names(self) -> tuple[str, ...]:
@@ -766,10 +766,10 @@ class ConditionedPoolingQuery(ModuleResource):
                     f"{value.shape[0]}, expected {batch_size}"
                 )
             features = encoder(value)
-            if features.shape != (batch_size, self._cfg.embed_dim):
+            if features.shape != (batch_size, self.cfg.embed_dim):
                 raise ValueError(
                     f"Encoder for conditioning input '{name}' must return "
-                    f"({batch_size}, {self._cfg.embed_dim}) features; got "
+                    f"({batch_size}, {self.cfg.embed_dim}) features; got "
                     f"{tuple(features.shape)}"
                 )
             encoded.append(features)
@@ -923,12 +923,12 @@ class PatchTransformer(_BlockComposite):
     def __init__(self) -> None:
         super().__init__()
         embed_dim = self._check_block_widths()
-        if self._cfg.class_token is not None:
-            self.class_token = ClassToken(embed_dim, **self._cfg.class_token)
+        if self.cfg.class_token is not None:
+            self.class_token = ClassToken(embed_dim, **self.cfg.class_token)
 
     @property
     def has_class_token(self) -> bool:
-        return self._cfg.class_token is not None
+        return self.cfg.class_token is not None
 
     @property
     def embed_dim(self) -> int:

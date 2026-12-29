@@ -62,6 +62,7 @@ from naavik.components.registry import (
     _component_type,
     component_registry,
     declared_roles,
+    configuration_deprecations,
     registration_deprecation,
     topological_sort_of_components,
 )
@@ -941,6 +942,11 @@ class SessionComponents:
         """
         message = registration_deprecation(component_class, implementation_of(instance_name))
         if message:
+            warnings.warn(message, FutureWarning, stacklevel=2)
+        given = args[0] if args else kwargs.get("config")
+        for message in configuration_deprecations(
+                component_class, config_given=isinstance(given, Mapping),
+        ):
             warnings.warn(message, FutureWarning, stacklevel=2)
         component = component_class(
             *args,

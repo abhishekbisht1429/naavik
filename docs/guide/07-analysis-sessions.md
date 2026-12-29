@@ -17,18 +17,23 @@ lifecycle as training sessions. Their effective registry combines shared
 components with components registered using `session_type="analysis"`:
 
 ```python
-from naavik.components import Step, requires_resource, step
+from dataclasses import dataclass
+
+from naavik.components import Step, configuration_schema, requires_resource, step
+
+
+@dataclass(frozen=True)
+class ReportConfig:
+    output_path: str
 
 
 @step("report", session_type="analysis")
+@configuration_schema(ReportConfig)
 @requires_resource("trained_model")
 class ReportStep(Step):
-    def __init__(self, config):
-        self.output_path = config["output_path"]
-
     def run(self, session):
         model = self.get_dependency("trained_model").model
-        # Analyze the model and write the configured report.
+        # Analyze the model and write the report to self.cfg.output_path.
         ...
 ```
 

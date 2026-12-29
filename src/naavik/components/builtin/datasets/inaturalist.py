@@ -49,10 +49,10 @@ class INaturalist(TorchvisionDataset):
 
     def _build_source(self) -> Any:
         return datasets.INaturalist(
-            root=self._cfg.root,
-            version=self._cfg.split,
+            root=self.cfg.root,
+            version=self.cfg.split,
             target_type="full",
-            download=self._cfg.download,
+            download=self.cfg.download,
         )
 
     def _find_labels(self) -> list[str]:

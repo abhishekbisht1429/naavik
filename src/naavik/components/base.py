@@ -122,7 +122,7 @@ given to it by naavik rather than to its constructor."""
 
 _GIVEN_CONFIG_ATTR = "_given_config"
 """Instance ``__dict__`` key holding the configuration a component was built
-with, as it was given, once it has been parsed into ``self._cfg``."""
+with, as it was given, once it has been parsed into ``self.cfg``."""
 
 
 def _takes_config(init: Callable) -> bool:
@@ -136,7 +136,7 @@ def _takes_config(init: Callable) -> bool:
 def constructor_takes_config(component_class: type) -> bool:
     """Whether the constructor could be handed a configuration: it has a
     positional parameter (whatever its name), or takes `config` by keyword.
-    One that could not has its configuration parsed into ``self._cfg`` before
+    One that could not has its configuration parsed into ``self.cfg`` before
     it runs (`_run_constructor`)."""
     return _takes_config(component_class.__init__)
 
@@ -159,7 +159,7 @@ def _split_config(init: Callable, args: tuple, kwargs: Mapping[str, Any]) -> tup
 def _accepting_config(init: Callable) -> Callable:
     """`init`, a constructor that takes no configuration, also accepting one
     from a subclass's constructor that does (``super().__init__(config)``):
-    it is parsed into ``self._cfg`` before `init` runs."""
+    it is parsed into ``self.cfg`` before `init` runs."""
     @wraps(init)
     def accepting(self, *args, **kwargs):
         if args or "config" in kwargs:
@@ -174,7 +174,7 @@ def _run_constructor(component: Any, args: tuple, kwargs: Mapping[str, Any]) -> 
     """Run ``__init__`` with the arguments the component was built with.
 
     A configuration given to a component whose constructor takes none is
-    parsed into ``self._cfg`` first, so the constructor can read it. It is
+    parsed into ``self.cfg`` first, so the constructor can read it. It is
     recorded as the first constructor argument all the same: checkpoints,
     pickles and extensions find every component's configuration there.
     """
@@ -218,47 +218,106 @@ def undeclared_config_problem(component_class: type, config: Any) -> str | None:
     )
 
 
-class _ParsedConfig:
-    """``self._cfg`` of a component with a configuration schema: naavik sets
-    it (through the instance ``__dict__``), and replacing it loses the parsed
-    settings, so that is refused. A constructor that takes the configuration
-    could always do it, so there it is only warned about. In a subclass that
-    turns the schema off (``config_schema = None``) it is an ordinary
-    attribute."""
+class _Settings:
+    """``self.cfg`` of a component with a configuration schema: its parsed
+    settings. naavik sets them (in the instance ``__dict__``, as ``_cfg``),
+    and replacing them loses what was configured, so that is refused. A
+    constructor that takes the configuration could always use the name for
+    itself, so there it is only warned about, and keeps its own value --
+    unless a built-in parent, which reads its settings here, would read that.
+    In a subclass that turns the schema off (``config_schema = None``) it is
+    an ordinary attribute."""
+
+    name = "cfg"
 
     def __get__(self, component: Any, owner: type | None = None) -> Any:
         if component is None:
             return self
-        try:
-            return component.__dict__["_cfg"]
-        except KeyError:
-            raise AttributeError(
-                f"{type(component).__name__!r} object has no attribute '_cfg'"
-            ) from None
+        state = component.__dict__
+        if self.name in state:
+            return state[self.name]
+        if type(component).config_schema is not None and "_cfg" in state:
+            return state["_cfg"]
+        raise AttributeError(f"{type(component).__name__!r} object has no attribute {self.name!r}")
 
     def __set__(self, component: Any, value: Any) -> None:
-        if type(component).config_schema is not None:
-            message = (
-                f"{type(component).__name__} has a configuration schema, so "
-                "naavik sets self._cfg. Store your own value under another name"
-            )
-            if component.__dict__.get(_CONFIG_INJECTED_ATTR):
-                raise TypeError(message)
-            warnings.warn(
-                f"{message}: this will be refused in a future release",
-                FutureWarning, stacklevel=2,
-            )
-        component.__dict__["_cfg"] = value
+        state = component.__dict__
+        schema = type(component).config_schema
+        if schema is None:
+            state[self.name] = value
+            return
+        if "_cfg" in state and value is state["_cfg"]:
+            return
+        message = (
+            f"{type(component).__name__} has a configuration schema, so naavik "
+            f"sets self.{self.name}. Store your own value under another name"
+        )
+        if state.get(_CONFIG_INJECTED_ATTR):
+            raise TypeError(message)
+        if isinstance(value, schema):
+            slot = "_cfg"                       # adjusted settings: every reader's
+        else:
+            slot = self.name
+            parent = built_in_with_settings(type(component))
+            if slot == "cfg" and parent is not None:
+                raise TypeError(f"{message}: its parent {parent.__name__} reads its settings there")
+        warnings.warn(
+            f"{message}: this will be refused in a future release",
+            FutureWarning, stacklevel=2,
+        )
+        state[slot] = value
 
     def __delete__(self, component: Any) -> None:
-        component.__dict__.pop("_cfg", None)
+        component.__dict__.pop(self.name, None)
 
 
-def guard_parsed_config(component_class: type) -> None:
-    """Give a class with a configuration schema the guarded ``self._cfg``,
-    unless it has a ``_cfg`` already (inherited, or its own)."""
-    if component_class.config_schema is not None and not hasattr(component_class, "_cfg"):
-        component_class._cfg = _ParsedConfig()
+class _FormerSettings(_Settings):
+    """``self._cfg``, the earlier name of ``self.cfg``: still read, with a
+    warning."""
+
+    name = "_cfg"
+
+    def __get__(self, component: Any, owner: type | None = None) -> Any:
+        value = super().__get__(component, owner)
+        if component is not None and type(component).config_schema is not None:
+            warnings.warn(
+                f"self._cfg is deprecated: {type(component).__name__}'s settings are self.cfg",
+                FutureWarning, stacklevel=2,
+            )
+        return value
+
+
+def built_in_with_settings(component_class: type) -> type | None:
+    """The built-in component `component_class` is a subclass of, when it
+    has a configuration schema, whose own code reads ``self.cfg``."""
+    return next((
+        base for base in component_class.__mro__[1:]
+        if base.__module__.startswith("naavik.") and vars(base).get("config_schema") is not None
+    ), None)
+
+
+def give_settings(component_class: type) -> None:
+    """Give a class with a configuration schema ``self.cfg`` (and its earlier
+    name), unless it has an attribute of that name, inherited or its own."""
+    if component_class.config_schema is None:
+        return
+    for settings in (_Settings, _FormerSettings):
+        if not hasattr(component_class, settings.name):
+            setattr(component_class, settings.name, settings())
+
+
+def hidden_settings_problem(component_class: type) -> str | None:
+    """Why the code of a built-in parent could not read its settings: a
+    subclass defines a ``cfg`` of its own (a method, a property). None when
+    it can."""
+    parent = built_in_with_settings(component_class)
+    if parent is None or isinstance(inspect.getattr_static(component_class, "cfg", None), _Settings):
+        return None
+    owner = next(base for base in component_class.__mro__ if "cfg" in vars(base))
+    return (
+        f"{owner.__name__} defines its own cfg, which hides the settings its "
+        f"parent {parent.__name__} reads there. Give it another name"
+    )
 
 
 class ComponentMeta(CaptureInitMeta):
@@ -317,7 +376,7 @@ class ComponentMeta(CaptureInitMeta):
                 if method_name in namespace:
                     setattr(cls, method_name, wrapper(namespace[method_name]))
 
-        guard_parsed_config(cls)
+        give_settings(cls)
         return cls
 
 
@@ -413,7 +472,7 @@ class Component(ABC, metaclass=ComponentMeta):
 
     def _take_config(self, config: Mapping | None) -> Mapping | None:
         """The configuration of a component being constructed, parsed into
-        ``self._cfg``: `config`, or the one it was already given -- by
+        ``self.cfg``: `config`, or the one it was already given -- by
         naavik, or by a subclass's constructor to one that takes none."""
         # Through __dict__: no nn.Module.__init__ may have run yet.
         state = self.__dict__
@@ -422,7 +481,7 @@ class Component(ABC, metaclass=ComponentMeta):
         if state.get(_CONFIG_INJECTED_ATTR):
             raise TypeError(
                 f"{type(self).__name__} was given its configuration by naavik, "
-                "which reads it into self._cfg: call super().__init__() without one"
+                "which reads it into self.cfg: call super().__init__() without one"
             )
         self._parse_config_schema(config)
         state[_GIVEN_CONFIG_ATTR] = config
@@ -501,14 +560,14 @@ class Component(ABC, metaclass=ComponentMeta):
         return type(self)._component_name()
 
     def _parse_config_schema(self, config: Mapping | None) -> None:
-        """Populate ``self._cfg`` when the class declares a ``config_schema``."""
+        """Populate ``self.cfg`` when the class declares a ``config_schema``."""
         if type(self).config_schema is None:
             return
         # Imported lazily: config_schema imports base for the error type.
         from naavik.components.config_schema import (
             parse_component_config,
         )
-        # Past the guard on `self._cfg`, which is for the component's own code.
+        # Past `_Settings`, whose checks are for the component's own code.
         self.__dict__["_cfg"] = parse_component_config(type(self), config)
 
     @property

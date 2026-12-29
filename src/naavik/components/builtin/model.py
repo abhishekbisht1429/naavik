@@ -56,7 +56,7 @@ class TrainedModel(Resource):
 
     def __init__(self) -> None:
         super().__init__()
-        checkpoint_path = self._cfg.model_checkpoint_path
+        checkpoint_path = self.cfg.model_checkpoint_path
         try:
             normalized_path = os.fspath(cast(Any, checkpoint_path))
         except TypeError as error:

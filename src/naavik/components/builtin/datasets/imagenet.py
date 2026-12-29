@@ -59,7 +59,7 @@ class ImageNet(TorchvisionDataset):
 
     @property
     def _split_root(self) -> str:
-        return os.path.join(self._cfg.root, self._cfg.split)
+        return os.path.join(self.cfg.root, self.cfg.split)
 
     def _find_labels(self) -> list[str]:
         classes, _ = datasets.folder.find_classes(self._split_root)

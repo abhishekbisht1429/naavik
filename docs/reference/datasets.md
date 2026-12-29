@@ -258,9 +258,9 @@ class Food101Config(TorchvisionDatasetConfig):
 class Food101(TorchvisionDataset):
     def _build_source(self):
         return datasets.Food101(
-            root=self._cfg.root,
-            split=self._cfg.split,
-            download=self._cfg.download,
+            root=self.cfg.root,
+            split=self.cfg.split,
+            download=self.cfg.download,
         )
 ```
 

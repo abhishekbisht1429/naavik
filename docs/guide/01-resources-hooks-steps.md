@@ -18,18 +18,26 @@ run that example once.
 A resource owns an object or service whose lifecycle follows the session context.
 
 ```python
-from naavik.components import Resource, resource
+from dataclasses import dataclass
+
+from naavik.components import Resource, configuration_schema, resource
 from naavik.session import TrainingSession
 
 
+@dataclass(frozen=True)
+class DatasetConfig:
+    root: str
+
+
 @resource("dataset")
+@configuration_schema(DatasetConfig)
 class DatasetResource(Resource):
-    def __init__(self, config: dict):
-        self.config = config
+    def __init__(self):
+        super().__init__()
         self.dataset = None
 
     def setup(self, session: TrainingSession) -> None:
-        self.dataset = build_dataset(self.config)
+        self.dataset = build_dataset(self.cfg.root)
 
     def rollback_setup(self, session: TrainingSession) -> None:
         self.dataset = None
@@ -42,6 +50,11 @@ class DatasetResource(Resource):
 requires a `dataset` Resource but the framework ships no implementation for
 it. See [Role bindings](02-wiring-components.md#role-bindings) for how such roles are
 declared and satisfied.
+
+The component's settings are a dataclass, declared with
+`@configuration_schema` and read from `self.cfg`, which is there when
+`__init__` runs. See [Declaring a configuration
+schema](../concepts/component-model.md#declaring-a-configuration-schema).
 
 Resources are set up before session hooks and torn down in reverse resource order.
 
@@ -98,9 +111,6 @@ from naavik.session import TrainingSession
 
 @step("train")
 class TrainStep(Step):
-    def __init__(self, config: dict):
-        self.config = config
-
     def run(self, session: TrainingSession) -> None:
         # Forward pass, loss, backward pass, optimizer update, and so on.
         ...

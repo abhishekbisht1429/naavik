@@ -475,37 +475,37 @@ class TorchvisionDataset(Dataset, Resource):
 
     @property
     def split(self) -> str:
-        return self._cfg.split
+        return self.cfg.split
 
     @property
     def image_size(self) -> int:
-        return self._cfg.image_size or self.IMAGE_SIZE
+        return self.cfg.image_size or self.IMAGE_SIZE
 
     @property
     def mean(self) -> tuple[float, float, float]:
         """The per-channel mean the presets subtract."""
-        return self._cfg.mean
+        return self.cfg.mean
 
     @property
     def std(self) -> tuple[float, float, float]:
         """The per-channel standard deviation the presets divide by."""
-        return self._cfg.std
+        return self.cfg.std
 
     @property
     def image_dtype(self) -> str | None:
         """What the presets return, one of `IMAGE_DTYPES`; None for a
         transform given by dotted path, which decides its own output."""
-        if self._cfg.transform not in _BUILT_TRANSFORMS:
+        if self.cfg.transform not in _BUILT_TRANSFORMS:
             return None
-        return self._cfg.image_dtype or "float32"
+        return self.cfg.image_dtype or "float32"
 
     @property
     def num_views(self) -> int | None:
         """How many views ``transform: views`` returns per image; None for
         any other transform, which returns one image."""
-        if self._cfg.transform != VIEWS_TRANSFORM:
+        if self.cfg.transform != VIEWS_TRANSFORM:
             return None
-        return sum(view["count"] for view in self._cfg.views)
+        return sum(view["count"] for view in self.cfg.views)
 
     @property
     def labels(self) -> list[str]:
@@ -578,7 +578,7 @@ class TorchvisionDataset(Dataset, Resource):
         return v2.Compose(steps)
 
     def _resolve_transform(self) -> Callable[[Any], Any]:
-        choice = self._cfg.transform
+        choice = self.cfg.transform
         if choice in TRANSFORM_PRESETS:
             build = (
                 self.train_transform if choice == "train"
@@ -588,7 +588,7 @@ class TorchvisionDataset(Dataset, Resource):
         if choice == VIEWS_TRANSFORM:
             return ImageViews([
                 self._finish(self.view_transform(view))
-                for view in self._cfg.views
+                for view in self.cfg.views
                 for _ in range(view["count"])
             ])
         context = f"{self._component_name()}.transform"

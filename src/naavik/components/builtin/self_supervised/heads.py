@@ -153,7 +153,7 @@ class ProjectionHead(ModuleResource):
 
     def __init__(self) -> None:
         super().__init__()
-        cfg = self._cfg
+        cfg = self.cfg
         dims = [cfg.in_dim, *[cfg.hidden_dim] * (cfg.num_layers - 1), cfg.out_dim]
         layers: list[nn.Module] = []
         for index, (in_dim, out_dim) in enumerate(zip(dims, dims[1:])):
@@ -176,22 +176,22 @@ class ProjectionHead(ModuleResource):
 
     @property
     def in_embed_dim(self) -> int:
-        return self._cfg.in_dim
+        return self.cfg.in_dim
 
     @property
     def out_embed_dim(self) -> int:
-        prototypes = self._cfg.prototypes
-        return prototypes["num"] if prototypes is not None else self._cfg.out_dim
+        prototypes = self.cfg.prototypes
+        return prototypes["num"] if prototypes is not None else self.cfg.out_dim
 
     def forward(self, features: torch.Tensor) -> torch.Tensor:
-        if features.ndim != 2 or features.shape[1] != self._cfg.in_dim:
+        if features.ndim != 2 or features.shape[1] != self.cfg.in_dim:
             raise ValueError(
-                f"{self._component_name()} expects (B, {self._cfg.in_dim}) "
+                f"{self._component_name()} expects (B, {self.cfg.in_dim}) "
                 f"features; got {tuple(features.shape)}. A backbone returning "
                 "tokens needs pooling first (backbone_with_head's pool)."
             )
         output = self.mlp(features)
-        if self._cfg.prototypes is None:
+        if self.cfg.prototypes is None:
             return output
         return self.last_layer(functional.normalize(output, dim=-1, p=2))
 

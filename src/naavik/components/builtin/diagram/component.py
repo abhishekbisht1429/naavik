@@ -174,12 +174,12 @@ class ModelDiagram(SessionHook):
 
     def _stem(self, extra: str = "") -> str:
         suffix = self.instance_suffix
-        return f"{self._cfg.file}{extra}" + (f"_{suffix}" if suffix else "")
+        return f"{self.cfg.file}{extra}" + (f"_{suffix}" if suffix else "")
 
     def pre_session(self, session: "Session") -> None:
         model = self.get_dependency("model")
         self._run.directory = session.session_config.session_dir
-        scope = self._cfg.scope if self._cfg.component_wiring else None
+        scope = self.cfg.scope if self.cfg.component_wiring else None
         if scope in ("model", "both"):
             self._draw(
                 lambda: build_wiring_graph(
@@ -244,9 +244,9 @@ class ModelDiagram(SessionHook):
             lambda: build_model_graph(
                 recording,
                 title=f"{model.name} ({recording.root_type})",
-                depth=self._cfg.depth,
-                show_shape_ops=self._cfg.show_shape_ops,
-                collapse_repeats=self._cfg.collapse_repeats,
+                depth=self.cfg.depth,
+                show_shape_ops=self.cfg.show_shape_ops,
+                collapse_repeats=self.cfg.collapse_repeats,
                 component_names=component_module_paths(model),
             ),
             self._stem(),
@@ -256,8 +256,8 @@ class ModelDiagram(SessionHook):
         try:
             graph: Graph = build()
             written, fallback = write_diagram(
-                graph, self._run.directory, stem, self._cfg.formats,
-                self._cfg.dpi, self._cfg.graphviz_dot,
+                graph, self._run.directory, stem, self.cfg.formats,
+                self.cfg.dpi, self.cfg.graphviz_dot,
             )
         except Exception as error:  # a picture must not stop the run
             self._warn(f"drawing {stem} failed: {error!r}")

@@ -600,14 +600,14 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
                         f"into the folder {DATA_FOLDER}/{name}; rename one")
 
     def _take_sections(self) -> None:
-        self._sections = self._cfg.sections
+        self._sections = self.cfg.sections
         self.call_every = math.gcd(*(section.call_every for section in self._sections))
 
     @override
     def context_reads(self) -> dict[str, str]:
         # From the parsed config, which planning has without the constructor.
         # Keys need not be identifiers, so values arrive by key.
-        keys = (value.key for section in self._cfg.sections for value in section.values)
+        keys = (value.key for section in self.cfg.sections for value in section.values)
         return {key: key for key in dict.fromkeys(keys)}
 
     def _scalars_section(self) -> RecordedSection | None:

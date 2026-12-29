@@ -81,7 +81,7 @@ class MultiView(ModuleResource):
 
     @property
     def views(self) -> int | None:
-        return self._cfg.views
+        return self.cfg.views
 
     def forward(self, views: Sequence[torch.Tensor]) -> torch.Tensor:
         name = self._component_name()
@@ -92,13 +92,13 @@ class MultiView(ModuleResource):
             )
         if not views or not all(isinstance(view, torch.Tensor) for view in views):
             raise TypeError(f"{name} takes a non-empty list of tensors")
-        if self._cfg.views is not None:
-            if len(views) < self._cfg.views:
+        if self.cfg.views is not None:
+            if len(views) < self.cfg.views:
                 raise ValueError(
-                    f"{name} uses the first {self._cfg.views} views, but got "
+                    f"{name} uses the first {self.cfg.views} views, but got "
                     f"{len(views)}"
                 )
-            views = views[: self._cfg.views]
+            views = views[: self.cfg.views]
         batch = views[0].shape[0]
         if any(view.shape[0] != batch for view in views):
             raise ValueError(

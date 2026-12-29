@@ -197,8 +197,8 @@ class LoadBatch(Step):
 
     @override
     def context_writes(self) -> dict[str, str]:
-        fields = self._cfg.fields
-        keys = (self._cfg.key,) if fields is None else tuple(fields)
+        fields = self.cfg.fields
+        keys = (self.cfg.key,) if fields is None else tuple(fields)
         return {key: key for key in keys}
 
     @override
@@ -206,9 +206,9 @@ class LoadBatch(Step):
         batch = _to_device(
             next(self.get_dependency("data_manager").data_iter),
             session.device,
-            self._cfg.non_blocking,
+            self.cfg.non_blocking,
         )
-        fields = self._cfg.fields
+        fields = self.cfg.fields
         if fields is None:
             return batch
         if isinstance(fields, Mapping):
@@ -324,28 +324,28 @@ class _CallStep(Step):
     @override
     def context_reads(self) -> dict[str, str]:
         keys: list[str] = []
-        for arg in self._cfg.args:
+        for arg in self.cfg.args:
             keys.extend([arg] if isinstance(arg, str) else arg)
-        keys.extend(self._cfg.kwargs.values())
+        keys.extend(self.cfg.kwargs.values())
         return {key: key for key in dict.fromkeys(keys)}
 
     @override
     def context_writes(self) -> dict[str, str]:
-        outputs = self._cfg.outputs
+        outputs = self.cfg.outputs
         keys = (outputs,) if isinstance(outputs, str) else tuple(outputs)
         return {key: key for key in keys}
 
     def _call(self, target, inputs: Mapping[str, Any]) -> Any:
         args = [
             inputs[arg] if isinstance(arg, str) else [inputs[key] for key in arg]
-            for arg in self._cfg.args
+            for arg in self.cfg.args
         ]
         kwargs = {
             parameter: inputs[key]
-            for parameter, key in self._cfg.kwargs.items()
+            for parameter, key in self.cfg.kwargs.items()
         }
-        kwargs.update(self._cfg.constants)
-        grad_mode = torch.no_grad() if self._cfg.no_grad else contextlib.nullcontext()
+        kwargs.update(self.cfg.constants)
+        grad_mode = torch.no_grad() if self.cfg.no_grad else contextlib.nullcontext()
         with grad_mode:
             result = target(*args, **kwargs)
         return self._outputs(result)
@@ -353,7 +353,7 @@ class _CallStep(Step):
     def _outputs(self, result) -> Any:
         """The call's result as this step returns it, picked or unpacked
         into the configured `outputs`."""
-        outputs = self._cfg.outputs
+        outputs = self.cfg.outputs
         if isinstance(outputs, str):
             return result
         values = {}
@@ -452,8 +452,8 @@ class Forward(_CallStep):
         model = self.get_dependency("model")
         wrapped = self.get_dependency("ddp").wrapped_model
         self._check_route(model, getattr(wrapped, "module", None))
-        if self._cfg.method is not None:
-            return _bound_method(model, self._cfg.method, self.name)
+        if self.cfg.method is not None:
+            return _bound_method(model, self.cfg.method, self.name)
         if getattr(wrapped, "module", None) is model:
             return wrapped
         if not callable(model):
@@ -472,9 +472,9 @@ class Forward(_CallStep):
         be valid on eight. A bound object that is not a module but reaches
         into the wrapped model itself cannot be seen here.
         """
-        if self._cfg.no_grad or wrapped_module is None:
+        if self.cfg.no_grad or wrapped_module is None:
             return
-        method = self._cfg.method
+        method = self.cfg.method
         if model is wrapped_module:
             if method is None:
                 return
@@ -515,8 +515,8 @@ class AnalysisForward(_CallStep):
         model = self.get_dependency("trained_model").model
         target = (
             model
-            if self._cfg.method is None
-            else _bound_method(model, self._cfg.method, self.name)
+            if self.cfg.method is None
+            else _bound_method(model, self.cfg.method, self.name)
         )
         return self._call(target, inputs)
 
@@ -718,7 +718,7 @@ class Compute(_CallStep):
     def __init__(self) -> None:
         super().__init__()
         self._function = _built_function(
-            _find_function(self._cfg.function), self._cfg.function, self._cfg.init,
+            _find_function(self.cfg.function), self.cfg.function, self.cfg.init,
         )
         self._device = None
 
@@ -728,7 +728,7 @@ class Compute(_CallStep):
             if self._device != session.device:
                 self._function.to(session.device)
                 self._device = session.device
-            training = self._cfg.training
+            training = self.cfg.training
             if training is None:
                 training = session.session_type != ANALYSIS_SESSION_TYPE
             if self._function.training != training:

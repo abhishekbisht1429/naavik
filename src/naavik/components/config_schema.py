@@ -102,13 +102,18 @@ def check_schema(component_class: type, schema: Any) -> None:
     `component_class` could be parsed into: one that is not a dataclass,
     that has a field the component would never be given, or that does not
     extend the schema of a parent component, whose code reads its own fields
-    from the same ``self._cfg``."""
+    from the same ``self.cfg``."""
     if not isinstance(schema, type) or not is_dataclass(schema):
         raise TypeError(
             f"{_name(component_class)} config_schema must be a dataclass; "
             f"got {schema!r}"
         )
     _check_no_reserved_fields(component_class, schema)
+    from naavik.components.base import hidden_settings_problem
+
+    hidden = hidden_settings_problem(component_class)
+    if hidden is not None:
+        raise TypeError(f"{_name(component_class)}: {hidden}")
     for base in component_class.__mro__[1:]:
         if "config_schema" not in vars(base):
             continue

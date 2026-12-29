@@ -49,7 +49,7 @@ class StanfordCars(TorchvisionDataset):
 
     def _build_source(self) -> Any:
         return datasets.StanfordCars(
-            root=self._cfg.root,
-            split=self._cfg.split,
-            download=self._cfg.download,
+            root=self.cfg.root,
+            split=self.cfg.split,
+            download=self.cfg.download,
         )
