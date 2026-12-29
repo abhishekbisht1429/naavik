@@ -330,7 +330,7 @@ The engine monitors workers while leaving the context.
 | `Component.implementation_name` | The name this component's class was registered under, shared by every instance of it |
 | `Component.instance_suffix` | The part after `#`, or `None` for the only instance of a component; use it to keep two instances' output apart |
 | `Component.context_reads()` / `context_writes()` | Mapping of name -> `iteration_context` key this instance reads / writes; the name is the callback parameter (or output) the key is passed as (or returned under). Defaults to the `@reads` / `@writes` declarations with name = key; overridden when keys come from configuration |
-| `Component.config_schema` | Optional dataclass; the configuration mapping is parsed into `self._cfg` |
+| `Component.config_schema` | Optional dataclass; the configuration mapping is parsed into `self._cfg`. Set in the class, or with `@configuration_schema` |
 | `parse_component_config(cls, config)` | Parse a mapping against a `config_schema` directly |
 | `component_config_problems(cls, config)` | What a `config_schema` refuses in a mapping, as problem texts (none for a component without a schema) |
 | `naavik.components.catalog.component_catalog(session_type)` / `component_entry(name, session_type)` / `role_catalog(session_type)` / `event_catalog()` | The [component catalog](cli.md#naavik-components): registered components (each with its `kind`, the `group` a session may list it under, `naavik.session.components.component_group(cls)`, and the `source_file` defining its class, `None` when Python cannot tell), roles and event types with their JSON Schemas, read from the code on each call; each entry's `as_json()` / `from_json()` |
@@ -426,6 +426,7 @@ documented in [`ModuleResource`](../concepts/module-resource.md#members).
 | `@wraps(name)` | Declare that a Hook wraps another Hook |
 | `@reads(*keys)` / `@writes(*keys)` | Declare the `iteration_context` keys a Step or IterationHook reads (passed to `run` / `post_iteration_callback` as keyword arguments) / writes (returned from `run` / `pre_iteration_callback`); steps are [ordered and checked by them](../guide/02-wiring-components.md#ordering-by-dataflow) |
 | `@activates(name)` | Declare a [companion](../guide/02-wiring-components.md#companions): activating this component activates `name` too, with no ordering or injection |
+| `@configuration_schema(MyConfig)` | Declare the dataclass a component's configuration is parsed into ([declaring a configuration schema](../concepts/component-model.md#declaring-a-configuration-schema)) |
 | `@rank_zero_only` | Declare that a distributed session builds this component on rank 0 only |
 | `@singleton` | Declare that a session may hold only one instance of this component |
 | `component_registry(session_type)` | Return shared components overlaid by the matching scoped registry |

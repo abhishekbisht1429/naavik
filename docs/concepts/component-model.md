@@ -176,7 +176,7 @@ holding one privately.
 
 ## Declaring a configuration schema
 
-A component may set `config_schema` to a dataclass. The framework then parses
+A component may be given a dataclass with `@configuration_schema`. The framework then parses
 the configuration mapping into `self._cfg` during construction, so the
 component stops hand-checking keys:
 
@@ -192,15 +192,22 @@ class EncoderConfig:
 
 
 @resource("text_encoder")
+@configuration_schema(EncoderConfig)
 class TextEncoder(ModuleResource):
-    config_schema = EncoderConfig
-
     def __init__(self, config=None):
         super().__init__(config)
         self.attention = nn.MultiheadAttention(
             self._cfg.embed_dim, self._cfg.num_heads,
         )
 ```
+
+The decorator (from `naavik.components`, above or below `@resource`, `@step`
+or `@hook`) sets the class attribute `config_schema`; `config_schema =
+EncoderConfig` in the class body is the same declaration, and a class with
+both is refused. The decorator refuses a schema that is not a dataclass, or
+has a reserved field name, where the class is defined; set in the body, that is
+found when a configuration is first parsed. A subclass inherits the schema and
+may be given its own.
 
 Fields validate the *shape* of the configuration -- which keys are required,
 which are accepted, and what they are coerced to -- and `__post_init__`
