@@ -378,7 +378,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     return {
       id: name,
       kind,
-      label: node ? name : checkpointImports.get(name)?.instance ?? checkpointImports.get(name)?.entry ?? name,
+      label: node ? name : checkpointImports.get(name)?.entry ?? name,
       component: node?.component ?? checkpointImports.get(name)?.instance?.split("#")[0],
       checkpointImport: checkpointImports.get(name),
       keysUnknown: node?.keys_unknown,

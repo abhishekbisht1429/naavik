@@ -1606,7 +1606,7 @@ describe("importing a component from another run's checkpoint", () => {
     fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
 
     // Its card has the output a wire is dragged from, and a pin offers it.
-    expect(await canvasNode("vit_encoder#imported")).toBeTruthy();
+    expect(await canvasNode("import_components.vit_encoder")).toBeTruthy();
     expect(await screen.findByLabelText("Output vit_encoder#imported")).toBeTruthy();
     fireEvent.click(await screen.findByLabelText("Pin train.encoder"));
     const pin = await screen.findByRole("dialog", { name: /train needs encoder|encoder/ });
@@ -1615,9 +1615,9 @@ describe("importing a component from another run's checkpoint", () => {
     await waitFor(() => expect(lastEdit(sent)).toContainEqual({ path: "train.dependency_bindings.encoder", value: { text: "vit_encoder#imported", tag: "str" } }), { timeout: 4000 });
     expect(await screen.findByLabelText("Output vit_encoder#imported to train.encoder", {}, { timeout: 4000 })).toBeTruthy();
 
-    fireEvent.click(await canvasNode("vit_encoder#imported"));
+    fireEvent.click(await canvasNode("import_components.vit_encoder"));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the import" }));
-    await waitFor(() => expect(screen.queryByLabelText("Open vit_encoder#imported", { selector: "button" })).toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByLabelText("Open import_components.vit_encoder", { selector: "button" })).toBeNull(), { timeout: 4000 });
   }, 25_000);
 
   test("an import under a label has no output, and offers to be named by its component", async () => {
