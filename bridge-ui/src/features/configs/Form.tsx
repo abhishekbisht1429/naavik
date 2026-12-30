@@ -31,7 +31,7 @@ import { isMap, isSeq, parseDocument } from "yaml";
 
 import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
 import { isCheckpointField } from "../checkpoints/references";
-import { type Catalog, importEntryPath, keysAt } from "./catalog";
+import { type Catalog, importEntryPath, keysAt, servedImportEntry } from "./catalog";
 
 import {
   addressable,
@@ -95,7 +95,8 @@ function schemaRootAndPath(props: FormProps, path: Path): [Schema | undefined, P
   if (found) return [props.catalog.schemaOf(found.component.component), found.inside];
   if (path[0] === "session_config") return [props.catalog.sessionConfigOf(keysAt(props.session, ["session_config"])), path.slice(1)];
   const entry = importEntryPath(props.session, path);
-  if (entry && props.catalog.importEntry) return [props.catalog.importEntry, path.slice(entry.length)];
+  const served = entry && servedImportEntry(props.catalog, entry);
+  if (served) return [served, path.slice(entry.length)];
   return [undefined, path];
 }
 

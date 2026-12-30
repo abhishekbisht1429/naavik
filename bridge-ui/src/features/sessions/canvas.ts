@@ -25,6 +25,7 @@ import type { Model } from "../../api/models";
 import { bundled, byBundle, endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
 import { framesCrossed, type Rect, routeWires, type Wire } from "./orthogonal";
 import { type FlankSide, gapFor, LINE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
+import { IMPORT_FROM } from "../configs/catalog";
 import { addressOf, componentAt, type ConfigNode, nodeAt, type Path, type Problem, type SessionComponent, type SharedIn } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
@@ -263,17 +264,37 @@ export function sessionsSharing(files: ConfigFileGraph, file: string, session: s
 }
 
 /** What an import brings, or why it is not drawn (`problem`, a launch's too when `refused`; `at_launch`: a launch gives
- * its checkpoint); `instance`: what the session calls the resource it imports, when that is known. */
+ * its checkpoint); `instances`: what the session calls each resource it names, as far as that is known (`instance`: the
+ * first). */
 export type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch" | "instance" | "instances" | "refused">
   & Partial<Pick<Model<"ImportPreviewView">, "at_launch" | "instance" | "instances" | "refused">>;
 
-/** The node of an import that is not drawn: the instance it brings in, when its name is known (it is wired by it). */
-export const undrawnId = (preview: ImportPreview) => preview.instance ?? `import:${preview.entry}`;
+/** The instances an import names, as far as they are known. */
+export const namedBy = (preview: Pick<ImportPreview, "instance" | "instances"> | undefined): string[] =>
+  preview?.instances?.length ? preview.instances : preview?.instance ? [preview.instance] : [];
 
-/** Whether an instance is what an import names or only came with it: the import's one entry (its checkpoint) is the
- * named one's alone. The instance `preview` names, when `id` is another (none while that is not known). */
-export const importedWith = (id: string, preview: Pick<ImportPreview, "instance"> | undefined) =>
-  preview?.instance && preview.instance !== id ? preview.instance : undefined;
+/** The nodes of an import that is not drawn: the instances it names, when they are known (they are wired by it), else
+ * one standing for the import. */
+export function undrawnIds(preview: ImportPreview): string[] {
+  const names = namedBy(preview);
+  return names.length > 0 ? names : [`import:${preview.entry}`];
+}
+
+/** What the node `id` of an import that is not drawn is called: the component, when its entry lists several to import;
+ * else the entry, which is that component's own. */
+export const undrawnLabel = (preview: ImportPreview, id: string) =>
+  (preview.path[1] === IMPORT_FROM && namedBy(preview).includes(id) ? id : preview.entry);
+
+/** What an import that is not drawn is called: as its nodes are. */
+export const undrawnTitle = (preview: ImportPreview) =>
+  [...new Set(undrawnIds(preview).map((id) => undrawnLabel(preview, id)))].join(", ");
+
+/** Whether an instance is what an import names or only came with it: the import's entry (its checkpoint) is of the
+ * named ones alone. The first instance `preview` names, when `id` is none of them (none while that is not known). */
+export function importedWith(id: string, preview: Pick<ImportPreview, "instance" | "instances"> | undefined): string | undefined {
+  const names = namedBy(preview);
+  return names.includes(id) ? undefined : names[0];
+}
 
 /** The previews of the imports not drawn: their checkpoint is not read here. */
 export const undrawnImports = (graph: { import_previews?: ImportPreview[] } | undefined) =>
@@ -312,7 +333,7 @@ export interface CanvasInput {
   unfilledRoles?: { name: string; category: "resource" | "hook" | "step"; neededBy?: string[] }[];
   /** Each instance's "needs" pins: its declared dependencies, by name. */
   pinsOf?: Map<string, string[]>;
-  /** Each pin wired to an import that is not drawn (`instance`: its `undrawnId`); `expected`: to what else it brings,
+  /** Each pin wired to an import that is not drawn (`instance`: one of its `undrawnIds`); `expected`: to what else it brings,
    * not to what it names. */
   importWires?: ImportWire[];
   /** What is wrong with each instance (drawn red). */
@@ -380,11 +401,10 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const preview = previews.get(entry);
     return preview ? [[instance, preview] as const] : [];
   }));
-  const placeholders = undrawnImports(graph).map((item) => {
-    const name = undrawnId(item);
+  const placeholders = undrawnImports(graph).flatMap((item) => undrawnIds(item).map((name) => {
     checkpointImports.set(name, item);
     return { name, category: "resource" };
-  });
+  }));
   const byName = new Map(graph.nodes.map((node) => [node.name, node]));
   const placed = (name: string): Placed => {
     const entry = checkpointImports.get(name)?.path ?? entries.get(name);
@@ -404,13 +424,14 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   };
   const component = (name: string, kind: CanvasKind): Unplaced => {
     const node = byName.get(name);
-    const root = importedWith(name, checkpointImports.get(name));
+    const preview = checkpointImports.get(name);
+    const root = importedWith(name, preview);
     return {
       id: name,
       kind,
-      label: node ? name : checkpointImports.get(name)?.entry ?? name,
-      component: node?.component ?? checkpointImports.get(name)?.instance?.split("#")[0],
-      checkpointImport: checkpointImports.get(name),
+      label: node || !preview ? name : undrawnLabel(preview, name),
+      component: node?.component ?? (namedBy(preview).includes(name) ? name.split("#")[0] : undefined),
+      checkpointImport: preview,
       keysUnknown: node?.keys_unknown,
       orderUnknown: node?.unplaced,
       tier: node?.tier ?? null,

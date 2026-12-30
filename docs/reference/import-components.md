@@ -150,19 +150,24 @@ references.
 ### Adding one on the session canvas
 
 **Insert**, then **Import: From a checkpoint**: give the checkpoint (a path, a
-launch's, or `?` to leave it to the launch, `ask_at_launch`), choose one of the
-components it holds, and name it with a suffix if you want one. It is then
+launch's, or `?` to leave it to the launch, `ask_at_launch`), choose one or more
+of the components it holds, and give them a suffix if you want one. They are
+written as one entry under `from`, each drawn on a card of its own, and
 connected as any other component is, from its output or in the dialog of what
-needs it. While what the checkpoint holds is not known here (it is asked at
+needs it. Opened from what needs a component, the dialog takes one: that is
+what it is connected to. While what the checkpoint holds is not known here (it is asked at
 launch, or on another host with no fetched copy), the project's own resources
-are offered: the checkpoint given at launch must hold the one chosen, which
+are offered: the checkpoint given at launch must hold the ones chosen, which
 only the launch can check. **Remove the import** in its card's
-dialog takes it out with every connection to what it brings in.
+dialog takes it out with every connection to what it brings in. Of an import of
+several components, **Remove this component** takes out that one, with what no
+other of them uses; the last one removed takes the import with it.
 
 Until the checkpoint is read here, only the component an import names is known
 by name. A connection to anything else it brings (`conv_patch_embedding#imported`,
 say) is shown as expected, not as made: a dashed wire from the import's card
-when no other import may bring it, a dashed pin, and a "not checked" line in
+when nothing else may bring it (another import, or another component of the
+same one), a dashed pin, and a "not checked" line in
 the canvas's status naming each import that may. Removing the import takes out
 the connections only it may fill; one that another import may fill stays, and
 stays listed.
@@ -170,7 +175,7 @@ stays listed.
 An entry whose key is no component of the project (a
 [label](#deprecated-labelled-imports)) cannot be connected before its
 checkpoint is read, since nothing says what it imports; its dialog offers to
-key it by the component instead.
+name the component instead.
 
 ## Names
 

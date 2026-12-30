@@ -1,6 +1,6 @@
-/** The insert dialog's source of components of another run: a checkpoint, then the component of it to import
- * (`import_components`). The cards are what the checkpoint holds; while that is not known (a launch gives it, or finds
- * it on another host), the project's own resources, one of which it must then hold. */
+/** The insert dialog's source of components of another run: a checkpoint, then the components of it to import
+ * (`import_components.from`). The cards are what the checkpoint holds; while that is not known (a launch gives it, or
+ * finds it on another host), the project's own resources, of which it must then hold the chosen ones. */
 
 import { Alert, Badge, Group, ScrollArea, SimpleGrid, Stack, Text, TextInput } from "@mantine/core";
 import { useMemo } from "react";
@@ -30,16 +30,25 @@ export interface Importing {
 /** The import being chosen. */
 export interface ImportChoice {
   checkpoint: string;
-  component: string | null;
+  /** In the order they were chosen. */
+  components: string[];
   suffix: string;
 }
 
-export const NO_IMPORT: ImportChoice = { checkpoint: "", component: null, suffix: "" };
+export const NO_IMPORT: ImportChoice = { checkpoint: "", components: [], suffix: "" };
+
+/** Why the components chosen cannot be imported under the suffix chosen; null: they can. */
+const suffixProblemOf = (choice: ImportChoice, importing: Importing): string | null => {
+  for (const name of choice.components) {
+    const problem = importSuffixProblem(name, choice.suffix, importing.taken);
+    if (problem) return choice.components.length > 1 && importing.taken.has(importedName(name, choice.suffix)) ? `${problem}: ${importedName(name, choice.suffix)}` : problem;
+  }
+  return null;
+};
 
 /** Whether `choice` says all an import needs. */
 export function importReady(choice: ImportChoice, importing: Importing): boolean {
-  return choice.checkpoint.trim() !== "" && choice.component !== null
-    && importSuffixProblem(choice.component, choice.suffix, importing.taken) === null;
+  return choice.checkpoint.trim() !== "" && choice.components.length > 0 && suffixProblemOf(choice, importing) === null;
 }
 
 /** What may be imported from a checkpoint. */
@@ -65,14 +74,21 @@ export function useOffered(checkpoint: string, query: CatalogQuery, catalog: Ite
   }, [checkpoint, settled, found.data, found.error, found.isLoading, catalog]);
 }
 
-/** The checkpoint to import from, and the components it offers, as cards. */
-export function ImportCards({ choice, onChoice, importing, offered, matches, summaryOf }: {
-  choice: ImportChoice; onChoice: (choice: ImportChoice) => void; importing: Importing; offered: Offered;
+/** The checkpoint to import from, and the components it offers, as cards: one or more of them chosen (`single`: one). */
+export function ImportCards({ choice, onChoice, importing, offered, matches, summaryOf, single = false }: {
+  choice: ImportChoice; onChoice: (choice: ImportChoice) => void; importing: Importing; offered: Offered; single?: boolean;
   /** Whether the search takes a card saying this. */
   matches: (text: string) => boolean;
   summaryOf: (component: string) => string | null | undefined;
 }) {
   const take = (checkpoint: string) => onChoice({ ...NO_IMPORT, checkpoint });
+  const toggle = (name: string) => {
+    const others = choice.components.filter((item) => item !== name);
+    const components = single ? [name] : others.length < choice.components.length ? others : [...others, name];
+    // A suffix typed for these stays; one offered is offered again for what is chosen now.
+    const typed = choice.suffix !== freeImportSuffix(choice.components, importing.taken);
+    onChoice({ ...choice, components, suffix: typed ? choice.suffix : freeImportSuffix(components, importing.taken) });
+  };
   const shown = offered.components.filter(({ name }) => matches(`${name} ${summaryOf(componentNamed(name)) ?? ""}`));
   const nothing = offered.loading ? "reading the checkpoint…"
     : choice.checkpoint.trim() === "" ? "Choose a checkpoint to see what it holds."
@@ -93,15 +109,18 @@ export function ImportCards({ choice, onChoice, importing, offered, matches, sum
       {offered.problem && <Alert color="orange" p="xs" title="Checkpoint unavailable">{offered.problem}</Alert>}
       {!offered.read && offered.components.length > 0 && (
         <Text size="xs" c="dimmed">What it holds is known at launch. These are the project's resources: the checkpoint
-          given then must hold the one chosen.</Text>
+          given then must hold what you choose.</Text>
+      )}
+      {!single && offered.components.length > 1 && (
+        <Text size="xs" c="dimmed">Choose one or more. What several of them use is imported once and shared.</Text>
       )}
       <ScrollArea.Autosize mah="42vh">
         <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label="Components to import">
           {shown.map(({ name, brings }) => (
             <ChoiceCard key={name} label={name} name={name} summary={summaryOf(componentNamed(name))} category="resource"
-              chosen={choice.component === name}
+              chosen={choice.components.includes(name)}
               badge={brings.length > 0 ? <Badge size="xs" variant="light" color="gray" tt="none">brings {brings.length} more</Badge> : undefined}
-              onClick={() => onChoice({ ...choice, component: name, suffix: freeImportSuffix(name, importing.taken) })} />
+              onClick={() => toggle(name)} />
           ))}
         </SimpleGrid>
         {shown.length === 0 && nothing && <Text size="sm" c="dimmed" mt="sm">{nothing}</Text>}
@@ -110,25 +129,33 @@ export function ImportCards({ choice, onChoice, importing, offered, matches, sum
   );
 }
 
-/** The component chosen to import: what comes with it, and what this session's is called. */
+/** The components chosen to import: what comes with each, and what this session's are called. */
 export function ImportChosen({ choice, onChoice, importing, offered, summaryOf }: {
   choice: ImportChoice; onChoice: (choice: ImportChoice) => void; importing: Importing; offered: Offered;
   summaryOf: (component: string) => string | null | undefined;
 }) {
-  const name = choice.component;
-  if (name === null) return null;
-  const found = offered.components.find((item) => item.name === name);
-  const summary = summaryOf(componentNamed(name));
+  const [first, ...more] = choice.components;
+  if (first === undefined) return null;
+  const several = more.length > 0;
   return (
     <>
-      <Text fw={700} ff="monospace" style={{ overflowWrap: "anywhere" }}>{name}</Text>
-      <Group gap={4}><Badge size="xs" color={CATEGORY_COLOURS.resource}>resource</Badge></Group>
-      {summary && <Text size="sm">{summary}</Text>}
-      {found && found.brings.length > 0 && <Text size="xs" c="dimmed">brings: {found.brings.join(", ")}</Text>}
-      {found?.problem && <Alert color="orange" p="xs" title="Refused as it was wired">{found.problem}</Alert>}
-      <SuffixField component={componentNamed(name)} suffix={choice.suffix} onSuffix={(suffix) => onChoice({ ...choice, suffix })}
-        name={importedName(name, choice.suffix)} problem={importSuffixProblem(name, choice.suffix, importing.taken)}
-        placeholder="imported" help="An optional suffix tells this import from another of it (teacher); what it brings gets it too." />
+      {choice.components.map((name) => {
+        const found = offered.components.find((item) => item.name === name);
+        const summary = summaryOf(componentNamed(name));
+        return (
+          <Stack key={name} gap={4}>
+            <Text fw={700} ff="monospace" style={{ overflowWrap: "anywhere" }}>{name}</Text>
+            {!several && <Group gap={4}><Badge size="xs" color={CATEGORY_COLOURS.resource}>resource</Badge></Group>}
+            {summary && <Text size="sm" lineClamp={several ? 2 : undefined}>{summary}</Text>}
+            {found && found.brings.length > 0 && <Text size="xs" c="dimmed">brings: {found.brings.join(", ")}</Text>}
+            {found?.problem && <Alert color="orange" p="xs" title="Refused as it was wired">{found.problem}</Alert>}
+          </Stack>
+        );
+      })}
+      <SuffixField component={several ? "" : componentNamed(first)} suffix={choice.suffix} onSuffix={(suffix) => onChoice({ ...choice, suffix })}
+        name={choice.components.map((name) => importedName(name, choice.suffix)).join(", ")} problem={suffixProblemOf(choice, importing)}
+        placeholder="imported" help={several ? "An optional suffix for all of them tells this import from another (teacher); what they bring gets it too."
+          : "An optional suffix tells this import from another of it (teacher); what it brings gets it too."} />
     </>
   );
 }
