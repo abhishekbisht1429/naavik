@@ -5,20 +5,25 @@ A session is built from its own file and the fragments it includes. A
 (`edits` addresses: `{component, path, value}`, or `remove: true`) and a
 scope -- and the framework places each change in a file:
 
-- `this_session` (the default): the session's own file. It is merged on top
-  of its fragments, so the change applies to this session only.
-- `shared`: the file that sets the value now (a fragment, when the value
-  comes from one), so every session including that file gets it too.
+- `this_session` (the default): the session's own file.
+- `shared`: the shared file the component comes from, so every session
+  including that file gets the change too (a component of the session's own
+  has none: its own file).
 
-Two more kinds of change move a component's entry between levels without
-changing any value: `ShareComponent` moves it from the session's own file
+A component a shared file gives is changed there, or copied into the
+session: never in the session's own file on top of it. So a change of one
+in scope `this_session` is refused unless the edit copies the component
+too, with `StopTakingComponent`: it writes the component into the
+session's own file, the session taking the shared file's other components
+only. (A session file that already has such changes loads and launches as
+ever; `DropSessionChanges` takes them out of it.) Taking the whole
+component out of the session is no change of it.
+
+`ShareComponent` moves an entry the other way, from the session's own file
 into a new fragment in its campaign's or the repository's
-`shared-components/` (which the session then includes), and
-`KeepInThisSession` writes it back into the session's own file.
+`shared-components/` (which the session then includes).
 `IncludeShared` has the session include such a shared file already there
-(all of it, or only some of its components), and `StopTakingComponent`
-writes a component the session takes from a shared file into its own file,
-the session taking the file's other components only.
+(all of it, or only some of its components).
 `MoveSessionSettingsIntoSessions` moves the session settings a shared file
 has (`session_config`, `role_bindings`, ...: a shared file holds only
 components) into the own file of every session that gets them from there.
@@ -39,7 +44,14 @@ from typing import Any
 
 from naavik.config_files import address as addresses
 from naavik.config_files import versions
-from naavik.config_files.edits import ConfigEdit, PendingFiles, edited_file_text, resolve
+from naavik.config_files.edits import (
+    ConfigEdit,
+    PendingFiles,
+    changed_components,
+    differences,
+    edited_file_text,
+    resolve,
+)
 from naavik.config_files.graph import FRAGMENT, OTHER, MISSION, SESSION, read_config_file_graph
 from naavik.config_files.loading import ConfigFileError, ConfigSource, LocalFiles, load_session
 from naavik.launcher import framework
@@ -105,26 +117,6 @@ class ShareComponent:
 
 
 @dataclass(frozen=True)
-class KeepInThisSession:
-    """Write the component `entry` into the session's own file as the
-    session gets it now (the reverse of `ShareComponent`): later changes of
-    the files it includes no longer change its values. An included file
-    whose every value is in the entry is no longer included; one holding
-    more stays included, the session's own values on top of it."""
-
-    KIND = "keep_in_this_session"
-
-    entry: str
-
-    def to_mapping(self) -> dict:
-        return {"kind": self.KIND, "entry": self.entry}
-
-    @classmethod
-    def from_mapping(cls, data: Mapping) -> KeepInThisSession:
-        return _from_mapping(cls, cls.KIND, data, ("entry",))
-
-
-@dataclass(frozen=True)
 class IncludeShared:
     """Have the session include the shared component file `file` (its path
     from the repository's root): one in the `shared-components/` of the
@@ -164,7 +156,8 @@ class StopTakingComponent:
     `includes` name: its entry, as the session gets it now, is written into
     the session's own file, and each item giving it takes that file's other
     components only (`{file, components}`; an item left with none is
-    dropped). No value changes. Then the entry can be shared on its own
+    dropped). It is the session's own from then on: the edit's other changes
+    of it go to the session's own file, and it can be shared on its own
     (`ShareComponent`). Refused when an item giving it is a whole file that
     gives more than components (`session_config`, ...), which an item
     taking some components cannot keep."""
@@ -178,6 +171,25 @@ class StopTakingComponent:
 
     @classmethod
     def from_mapping(cls, data: Mapping) -> StopTakingComponent:
+        return _from_mapping(cls, cls.KIND, data, ("entry",))
+
+
+@dataclass(frozen=True)
+class DropSessionChanges:
+    """Take what the session's own file sets of the component `entry` out
+    of it: the component is as the shared files the session includes give
+    it. Refused when none gives it, or the session's own file sets nothing
+    of it."""
+
+    KIND = "drop_session_changes"
+
+    entry: str
+
+    def to_mapping(self) -> dict:
+        return {"kind": self.KIND, "entry": self.entry}
+
+    @classmethod
+    def from_mapping(cls, data: Mapping) -> DropSessionChanges:
         return _from_mapping(cls, cls.KIND, data, ("entry",))
 
 
@@ -204,8 +216,12 @@ class MoveSessionSettingsIntoSessions:
 
 
 #: A change of a session edit.
-AnySessionChange = (SessionChange | ShareComponent | KeepInThisSession | IncludeShared | StopTakingComponent
-                    | MoveSessionSettingsIntoSessions)
+AnySessionChange = (SessionChange | ShareComponent | IncludeShared | StopTakingComponent
+                    | DropSessionChanges | MoveSessionSettingsIntoSessions)
+
+#: Changes saying which components the session has and whose each is: made
+#: before the edit's others, in this order.
+_FIRST = ((IncludeShared,), (StopTakingComponent, DropSessionChanges))
 
 
 @dataclass(frozen=True)
@@ -315,8 +331,27 @@ def plan_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
         return SessionEditPlan(edit, (placed_settings,), would_write, (), checks, planned)
 
     placed: list[PlacedChange] = []
+    asked = edit
+    # A file included, a component copied into the session or back to what its shared file
+    # gives, is so for the edit's other changes: they are planned on the file with that done.
+    done: dict[str, bytes] = {}
+    for kinds_first in _FIRST:
+        made, written, problems = _made_first(edit, kinds_first, resolved, graph, reader)
+        if problems:
+            return SessionEditPlan(asked, (), {}, tuple(problems))
+        if not made:
+            continue
+        placed.extend(made)
+        done.update(written)
+        reader = PendingFiles(reader, written)
+        edit = SessionEdit(edit.session_file, tuple(load_session(
+            edit.session_file, reader=reader, allow_path_placeholders=True).sources), edit.changes)
+        resolved = resolve(ConfigEdit(edit.session_file, edit.sources), reader=reader, owned=())
+
     moves: list[_Move] = []
     for index, change in enumerate(edit.changes):
+        if isinstance(change, tuple(kind for first in _FIRST for kind in first)):
+            continue
         try:
             if isinstance(change, SessionChange):
                 placed.append(_place(edit, index, change, resolved, graph))
@@ -326,11 +361,12 @@ def plan_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
                 moves.append(move)
         except _Refused as refused:
             problems.append(refused.problem)
+    placed.sort(key=lambda item: item.index)
     problems.extend(_moves_overlapping(edit, moves, resolved))
     if problems:
-        return SessionEditPlan(edit, tuple(placed), {}, tuple(problems))
+        return SessionEditPlan(asked, tuple(placed), {}, tuple(problems))
 
-    would_write: dict[str, bytes] = {}
+    would_write: dict[str, bytes] = done
     for file in dict.fromkeys(item.file for item in placed if isinstance(item.change, SessionChange)):
         overrides = tuple(item.change.override for item in placed
                           if item.file == file and isinstance(item.change, SessionChange))
@@ -340,13 +376,51 @@ def plan_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
         except PlanError as error:
             problems.extend(error.located)
     if problems:
-        return SessionEditPlan(edit, tuple(placed), {}, tuple(problems))
+        return SessionEditPlan(asked, tuple(placed), {}, tuple(problems))
     if moves:
         would_write.update(_moved(edit, moves, would_write, reader))
-    problems.extend(_makes_the_edited_session(edit, would_write, reader, graph.root))
+    problems.extend(_makes_the_edited_session(edit, would_write, reader))
     affected = _affected_sessions(edit, would_write, graph)
     checks = _checks(affected, would_write, reader, check_sessions) if check else {}
-    return SessionEditPlan(edit, tuple(placed), would_write, tuple(problems), checks)
+    return SessionEditPlan(asked, tuple(placed), would_write, tuple(problems), checks)
+
+
+def _made_first(edit: SessionEdit, kinds: tuple[type, ...], resolved, graph,
+                reader) -> tuple[list[PlacedChange], dict[str, bytes], list[Problem]]:
+    """The edit's changes of `kinds` (one of `_FIRST`) made in the session's
+    own file: each placed, the file's new text, and why one cannot be made.
+    No value changes but what an `IncludeShared` adds and what a
+    `DropSessionChanges` drops."""
+    problems: list[Problem] = []
+    moves: list[_Move] = []
+    for index, change in enumerate(edit.changes):
+        if isinstance(change, kinds):
+            try:
+                moves.append(_place_move(edit, index, change, resolved, graph, reader))
+            except _Refused as refused:
+                problems.append(refused.problem)
+    problems.extend(_moves_overlapping(edit.with_changes(()), moves, resolved))
+    if problems or not moves:
+        return [], {}, problems
+    included = tuple(_include_item(os.path.join(graph.root, *change.file.split("/")), change.components)
+                     for change in edit.changes if isinstance(change, IncludeShared) and isinstance(change, kinds))
+    wanted = resolve(ConfigEdit(edit.session_file, edit.sources, (), included), reader=reader, owned=())
+    if wanted.problems:
+        return [], {}, list(wanted.problems)
+    would_write = _moved(edit, moves, {}, reader)
+    try:
+        made = load_session(edit.session_file, reader=PendingFiles(reader, would_write),
+                            allow_path_placeholders=True).session
+    except ConfigFileError as error:
+        return [], {}, [Problem(f"the session would not load: {error}")]
+    before = wanted.session
+    for move in moves:
+        if isinstance(move.placed.change, DropSessionChanges):
+            before, made = _without_entry(before, move.entry_path), _without_entry(made, move.entry_path)
+    if made != before:
+        return [], {}, [Problem("the files to write would not make the edited session "
+                                f"({differences(before, made)}); nothing was written")]
+    return [move.placed for move in moves], would_write, []
 
 
 def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None, kinds=None,
@@ -405,12 +479,12 @@ def _change_words(change: AnySessionChange) -> str:
         return words + (" (shared)" if change.scope == SHARED else "")
     if isinstance(change, ShareComponent):
         return f"shared {change.entry}"
-    if isinstance(change, KeepInThisSession):
-        return f"kept {change.entry} in this session"
     if isinstance(change, IncludeShared):
         return f"included {change.file}" + (f" ({', '.join(change.components)})" if change.components else "")
     if isinstance(change, StopTakingComponent):
-        return f"stopped taking {change.entry} from its shared file"
+        return f"copied {change.entry} to this session"
+    if isinstance(change, DropSessionChanges):
+        return f"dropped this session's changes of {change.entry}"
     return f"moved session settings out of {change.file}"
 
 
@@ -613,6 +687,7 @@ class _Refused(Exception):
 
 
 def _place(edit: SessionEdit, index: int, change: SessionChange, resolved, graph) -> PlacedChange:
+    """The file `change` is written to."""
     where = Location(path=("changes", Item(index)))
 
     def refused(message: str) -> _Refused:
@@ -638,18 +713,31 @@ def _place(edit: SessionEdit, index: int, change: SessionChange, resolved, graph
                            and concrete == framework.find_entry_path(resolved.session, component))
     files = sorted({origin.file for path, origin in resolved.origins.items()
                     if concrete is not None and path[:len(concrete)] == tuple(concrete)})
-    included = [file for file in files if file != edit.session_file]
     if change.scope == THIS_SESSION:
+        for name in changed_components(resolved.session, change.override, resolved.shared):
+            raise refused(
+                f"{described}: {name} comes from {', '.join(resolved.shared[name])}, which this session includes. Change it "
+                f"there, for every session including it (scope {SHARED!r}), or copy it into this session "
+                f"({StopTakingComponent.KIND})")
+        included = [file for file in files if file != edit.session_file]
         if removing and included and not whole_component:
             raise refused(
                 f"{described} is set by {', '.join(included)}, which this session "
                 "includes; a session's own file cannot remove what it includes. Remove it "
                 f"for every session including it (scope {SHARED!r}) instead")
         return PlacedChange(index, change, edit.session_file, ())
+    givers = resolved.shared.get(_component_at(concrete) or "", ())
+    if givers and files == [edit.session_file]:
+        raise refused(
+            f"{described} is set by this session's own file, on top of {', '.join(givers)}: drop this session's "
+            f"changes of it ({DropSessionChanges.KIND}) to change the shared file, or copy it into this session "
+            f"({StopTakingComponent.KIND})")
+    if not files:       # a new value: where its component is
+        files = list(givers) or [edit.session_file]
     if len(files) > 1:
         raise refused(f"{described} is set by several files ({', '.join(files)}); "
                       "change each part where it is set")
-    file = files[0] if files else edit.session_file      # a new value: the session's own file
+    file = files[0]
     shared_with = tuple(path for path in graph.affected_by(file, (SESSION, MISSION),
                                                            component=_component_at(concrete))
                         if path != edit.session_file)
@@ -677,15 +765,11 @@ def _sources_of(file: str, edit: SessionEdit, reader) -> tuple[ConfigSource, ...
     return tuple(load_session(file, reader=reader, allow_path_placeholders=True).sources)
 
 
-def _makes_the_edited_session(edit: SessionEdit, would_write: Mapping[str, bytes], reader,
-                              root: str) -> list[Problem]:
-    """With the plan applied, the session loads as the edit makes it (the
-    shared files it includes besides, included)."""
+def _makes_the_edited_session(edit: SessionEdit, would_write: Mapping[str, bytes], reader) -> list[Problem]:
+    """With the plan applied, the session loads as the edit makes it."""
     expected = resolve(ConfigEdit(edit.session_file, edit.sources,
                                   tuple(change.override for change in edit.changes
-                                        if isinstance(change, SessionChange)),
-                                  tuple(_include_item(os.path.join(root, *change.file.split("/")), change.components)
-                                        for change in edit.changes if isinstance(change, IncludeShared))),
+                                        if isinstance(change, SessionChange))),
                        reader=reader, owned=())
     if expected.problems:
         return list(expected.problems)
@@ -696,7 +780,8 @@ def _makes_the_edited_session(edit: SessionEdit, would_write: Mapping[str, bytes
         return [Problem(f"the session would not load: {error}")]
     if written != expected.session:
         return [Problem("the files to write would not make the edited session (a value this "
-                        "session sets itself hides a shared change); nothing was written")]
+                        "session sets itself hides a shared change: "
+                        f"{differences(expected.session, written)}); nothing was written")]
     return []
 
 
@@ -813,7 +898,7 @@ def _checks(sessions: Sequence[str], would_write: Mapping[str, bytes], reader,
 
 @dataclass(frozen=True)
 class _Move:
-    """A `ShareComponent`, `KeepInThisSession`, `StopTakingComponent` or `IncludeShared`, placed:
+    """A change that is no `SessionChange`, placed:
     the entry's keys (an include's: `includes` and the file), and what it
     writes."""
 
@@ -823,11 +908,13 @@ class _Move:
     #: IncludeShared: that item alone (a path, or `{file, components}`).
     fragment_text: bytes | None = None
     include: Any = None
-    #: KeepInThisSession / StopTakingComponent: the entry as the session gets it, and each
+    #: StopTakingComponent: the entry as the session gets it, and each
     #: `includes` item (as written: a path, or a `{file, components}` mapping) replaced by
     #: another, or dropped (None).
     value: Any = None
     replaced_includes: tuple[tuple[Any, Any], ...] = ()
+    #: DropSessionChanges: the entry leaves the session's own file, nothing in its place.
+    dropped: bool = False
 
 
 def _own_part(file: str, reader) -> Any:
@@ -837,8 +924,8 @@ def _own_part(file: str, reader) -> Any:
 
 
 def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) -> _Move:
-    """Where a `ShareComponent`, `KeepInThisSession`, `StopTakingComponent`
-    or `IncludeShared` writes, or why it cannot (`_Refused`)."""
+    """Where a change that is no `SessionChange` writes, or why it cannot
+    (`_Refused`)."""
     import posixpath
 
     from naavik.config_files.campaigns import campaign_folder, campaign_of
@@ -858,9 +945,9 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
     def refused(message: str) -> _Refused:
         return _Refused(Problem(f"changes[{index}]: {message}", ProblemKind.INVALID_VALUE, where))
 
-    if not isinstance(change, (ShareComponent, KeepInThisSession, StopTakingComponent, IncludeShared)):
-        raise refused("a change is a SessionChange, ShareComponent, KeepInThisSession, StopTakingComponent "
-                      "or IncludeShared; "
+    if not isinstance(change, (ShareComponent, IncludeShared, StopTakingComponent, DropSessionChanges)):
+        raise refused("a change is a SessionChange, ShareComponent, StopTakingComponent, "
+                      "DropSessionChanges or IncludeShared; "
                       f"got {change!r}")
     if isinstance(change, IncludeShared):
         return _place_include(edit, index, change, resolved, graph, reader, refused)
@@ -877,22 +964,6 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
     included = [source.path for source in sources[1:] if _has(parts[source.path], entry_path)]
     own = _own_part(edit.session_file, reader)
 
-    if isinstance(change, KeepInThisSession):
-        if not included:
-            raise refused(f"{change.entry} is set by this session's own file only already")
-        written = top.get(INCLUDES_KEY) if isinstance(top, Mapping) else None
-        drop = []
-        for item in (written if isinstance(written, list) else ()):
-            selective = isinstance(item, Mapping)
-            path = reader.resolve(item[INCLUDE_FILE_KEY] if selective else item, edit.session_file)
-            values = load_session(path, reader=reader, allow_path_placeholders=True).session
-            if selective:
-                values = taken_entries(values, item[INCLUDE_COMPONENTS_KEY])
-            if all(leaf[:len(entry_path)] == tuple(entry_path) for leaf in _leaves(values)):
-                drop.append((item, None))
-        return _Move(PlacedChange(index, change, edit.session_file, ()), tuple(entry_path),
-                     value=_at(resolved.session, entry_path), replaced_includes=tuple(drop))
-
     if isinstance(change, StopTakingComponent):
         if not included:
             raise refused(f"{change.entry} is set by this session's own file only already")
@@ -904,11 +975,18 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
         return _Move(PlacedChange(index, change, edit.session_file, ()), tuple(entry_path),
                      value=_at(resolved.session, entry_path), replaced_includes=tuple(replaced))
 
+    if isinstance(change, DropSessionChanges):
+        if not included:
+            raise refused(f"{change.entry} is set by this session's own file only: no shared file gives it")
+        if not _has(own, entry_path):
+            raise refused(f"this session's own file sets nothing of {change.entry}: it is as its shared file gives it")
+        return _Move(PlacedChange(index, change, edit.session_file, ()), tuple(entry_path), dropped=True)
+
     if change.level not in SHARING_LEVELS:
         raise refused(f"level must be one of {', '.join(SHARING_LEVELS)}; got {change.level!r}")
     if included:
         raise refused(f"{change.entry} is set (in part) by {', '.join(included)}, which this session "
-                      "includes; share it where it is set, or keep it in this session first")
+                      "includes; share it where it is set, or copy it into this session first")
     if not _has(own, entry_path):
         raise refused(f"{change.entry} is not set by this session's own file")
     name = change.fragment or f"{change.entry}.yaml"
@@ -1071,11 +1149,13 @@ def _moved(edit: SessionEdit, moves: Sequence[_Move], would_write: Mapping[str, 
             document.insert(0, INCLUDES_KEY, [name])
 
     for move in moves:
-        if move.fragment_text is not None:
-            files[move.placed.file] = move.fragment_text
+        if move.fragment_text is not None or move.dropped:
             writing.remove_in(document, move.entry_path)
             if len(move.entry_path) > 1 and not document[move.entry_path[0]]:
                 del document[move.entry_path[0]]           # a group left empty
+            if move.dropped:
+                continue
+            files[move.placed.file] = move.fragment_text
             include(move.include)
         elif move.include is not None:      # a shared file included
             include(move.include)

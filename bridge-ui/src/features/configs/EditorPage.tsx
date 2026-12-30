@@ -2,7 +2,7 @@
  * selected, and the changes, over the session the edit makes (asked of
  * the bridge as typing settles). The repository's session files list. */
 
-import { Alert, Badge, Button, Center, Grid, Group, Loader, ScrollArea, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Alert, Badge, Button, Center, Code, Grid, Group, Loader, ScrollArea, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { IconSitemap } from "@tabler/icons-react";
 import { lazy, Suspense, useMemo, useState } from "react";
 
@@ -62,6 +62,9 @@ function Editor({
     const node = nodeAt(current.session, path);
     setSelected(node && node.kind !== "scalar" ? path : path.slice(0, -1));
   };
+  // The selected component, when a shared file gives it: not changed in this file on top of that.
+  const sharedHere = current.components.find((item) => current.shared?.[item.instance]?.length
+    && item.path.every((segment, index) => String(selected[index]) === segment));
   const onOverride = (override: Override) => setOverrides((items) => withOverride(items, override));
   const onReset = (address: string) => setOverrides((items) => withoutOverride(items, address));
   return (
@@ -155,6 +158,20 @@ function Editor({
             </Suspense>
           ) : (
           <ScrollArea.Autosize mah="calc(100vh - 200px)">
+            {sharedHere && (
+              <Alert color="gray" mb="xs" p="xs" title="Shared: read-only here">
+                <Stack gap="xs" align="flex-start">
+                  <Text size="sm">
+                    <Code>{current.shared[sharedHere.instance]!.join(", ")}</Code> gives {sharedHere.instance}. The canvas edits the shared file, or
+                    copies the component into this session.
+                  </Text>
+                  <ButtonLink {...sessionPage(view.path)} search={{ focus: sharedHere.instance }} size="xs" variant="light">
+                    Open {sharedHere.instance} on the canvas
+                  </ButtonLink>
+                </Stack>
+              </Alert>
+            )}
+            <fieldset disabled={sharedHere !== undefined} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <Form
               session={current.session}
               base={view.session}
@@ -168,6 +185,7 @@ function Editor({
               onOverride={onOverride}
               onReset={onReset}
             />
+            </fieldset>
           </ScrollArea.Autosize>
           )}
         </Grid.Col>

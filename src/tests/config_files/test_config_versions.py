@@ -221,7 +221,7 @@ def test_the_difference_to_the_files_as_they_are(repository):
 
 def test_a_versions_own_change_is_how_it_differs_from_the_version_before_it(repository):
     _save(repository, "a.yaml", 20)
-    own = _save(repository, "b.yaml", 7, scope=THIS_SESSION).version
+    own = _save(repository, "b.yaml", 7, scope=THIS_SESSION, path="session_config.max_iterations").version
     shared = _save(repository, "a.yaml", 30).version
     # The version before it wrote another file only.
     assert shared.parent == own.id and "common/checkpoints.yaml" not in own.files

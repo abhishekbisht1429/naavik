@@ -1,11 +1,10 @@
 /** A session, opened: its canvas (what runs, in what order, and from
- * which files), a component's dialog to change it (a shared value for
- * this session only, or for every session sharing it; its entry shared in
- * the campaign or across campaigns, or a shared one kept in this session
- * alone), and the Changes panel to review the edit, see each affected session's check, and save
+ * which files), a component's dialog to change it (a shared one in its
+ * shared file, or copied into this session; its own shared in the campaign
+ * or across campaigns), and the Changes panel to review the edit, see each affected session's check, and save
  * it -- every file it writes at once, or none. */
 
-import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { IconForms } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
@@ -45,8 +44,9 @@ import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import type { Issue } from "./IssueStatus";
 import { PinDialog } from "./PinDialog";
 import { RoleDialog } from "./RoleDialog";
+import { AskShared, sessionsUsing, type SharedComponent, sharedComponents, SharedNotice } from "./shared";
 import type { CanvasWiring } from "./SessionCanvas";
-import { bindRole, type Category, categoryOf, type Changes, insertion, type Pin, removal, rolesUsedIn, wire, wiringOf, unwire } from "./wiring";
+import { bindRole, type Category, categoryOf, type Changes, insertion, mergedChanges, type Pin, removal, rolesUsedIn, wire, wiringOf, unwire } from "./wiring";
 import { FILE_QUERIES } from "./SessionList";
 
 const SessionCanvas = lazy(() => import("./SessionCanvas"));
@@ -64,9 +64,9 @@ function issueSummary(message: string): string {
   return (said.length > 140 ? `${said.slice(0, 140).replace(/\s+\S*$/, "")}…` : said) || "The edit could not be checked.";
 }
 export type Scope = "this_session" | "shared";
-/** A component's entry moved: into a shared fragment, or back into the session's own file
- * (kept there over its shared file, or no longer taken from that file). */
-export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView"> | Model<"StopTakingComponentView">;
+/** Whose a component is, changed: its entry moved into a shared fragment or copied out of its shared file, or what
+ * the session's own file sets on top of the shared one dropped. */
+export type Move = Model<"ShareComponentView"> | Model<"StopTakingComponentView"> | Model<"DropSessionChangesView">;
 /** A shared file about to be included: its path (all of it), or the components taken from it. */
 export type PendingInclude = string | Model<"IncludeComponentsView">;
 
@@ -86,12 +86,12 @@ type EditSnapshot = {
 
 /** What `move` does, in words. */
 export function moveText(move: Move): string {
-  if (move.kind === "keep_in_this_session") return "kept in this session alone";
-  if (move.kind === "stop_taking_component") return "taken out of its shared file into this session";
+  if (move.kind === "stop_taking_component") return "copied to this session";
+  if (move.kind === "drop_session_changes") return "follows its shared file again, this session's changes dropped";
   return move.level === "campaign" ? "shared in its campaign" : "shared globally";
 }
 
-/** A component's entry: shared from this session's file, or kept here when it is shared. `instance`: its name, which a move says it by, wherever
+/** A component's entry shared from this session's file, or what is about to be done with whose it is. `instance`: its name, which a move says it by, wherever
  * its entry is written (`optimizer`, listed under `resources` or not). */
 function Sharing({ group, instance, move, onMove, onUndo }: {
   group: CanvasNode["group"];
@@ -122,19 +122,6 @@ function Sharing({ group, instance, move, onMove, onUndo }: {
         </Button>
       </Group>
     );
-  if (group === "shared")
-    return (
-      <Group gap="xs">
-        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "keep_in_this_session", entry: instance })}>
-          Keep in this session
-        </Button>
-        <Tooltip label="Write it into this session's file and take the shared file's other components only; then it can be shared on its own" multiline w={280}>
-          <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "stop_taking_component", entry: instance })}>
-            Take out of the shared file
-          </Button>
-        </Tooltip>
-      </Group>
-    );
   return null;
 }
 
@@ -148,7 +135,7 @@ function under(address: string, entry: string): boolean {
   return address === entry || address.startsWith(`${entry}.`) || address.startsWith(`${entry}[`);
 }
 
-/** The scope a change has: its component's choice (this session, unless asked). */
+/** The scope a change has: its component's (`shared`: its shared file is edited). */
 export function scopeOf(scopes: Record<string, Scope>, address: string): Scope {
   const entry = Object.keys(scopes)
     .filter((each) => under(address, each))
@@ -163,12 +150,15 @@ function ComponentDialog({
   files,
   catalog,
   overrides,
-  scopes,
   problems,
   moves,
   onOverride,
   onReset,
-  onScope,
+  shared,
+  editable,
+  editingShared,
+  onEditShared,
+  onCopy,
   onMove,
   onUndoMove,
   onRemove,
@@ -183,16 +173,21 @@ function ComponentDialog({
   recordedPins?: Pin[];
   node: CanvasNode;
   view: ConfigView;
-  current: Pick<ConfigView, "session" | "components">;
+  current: { session: ConfigView["session"]; components: SessionComponent[] };
   files: Model<"ConfigFileGraphView"> | undefined;
   catalog: ReturnType<typeof useCatalog>["catalog"];
   overrides: Override[];
-  scopes: Record<string, Scope>;
   problems: Model<"ErrorProblem">[];
   moves: Move[];
   onOverride: (override: Override) => void;
   onReset: (address: string) => void;
-  onScope: (entry: string, scope: Scope) => void;
+  /** Given by a shared file: changed in it, or copied into the session. */
+  shared?: SharedComponent;
+  /** Its values may be changed as it is (its own, copied, or its shared file edited). */
+  editable: boolean;
+  editingShared: boolean;
+  onEditShared: () => void;
+  onCopy: () => void;
   onMove: (move: Move) => void;
   /** By the component's name, as a move says it. */
   onUndoMove: (instance: string) => void;
@@ -269,6 +264,10 @@ function ComponentDialog({
             )}
           </>
         )}
+        {shared && !checkpoint && !moves.some((move) => move.entry === node.id) && (
+          <SharedNotice item={shared} sessions={sessionsUsing([shared], files, view.path)} editing={editingShared}
+            onEditShared={onEditShared} onCopy={onCopy} onDrop={() => onMove({ kind: "drop_session_changes", entry: node.id })} />
+        )}
         {entry && !unwritten && !checkpoint && (
           <Sharing group={node.group} instance={node.id} move={moves.find((move) => move.entry === node.id)}
             onMove={onMove} onUndo={() => onUndoMove(node.id)} />
@@ -277,23 +276,6 @@ function ComponentDialog({
           <Text size="xs" c="dimmed">
             What it reads and writes is known only once it is built: {node.keysUnknown}
           </Text>
-        )}
-        {node.group === "shared" && entry && !checkpoint && (
-          <Radio.Group
-            label="A change here applies to"
-            value={scopes[entry] ?? "this_session"}
-            onChange={(value) => onScope(entry, value as Scope)}
-          >
-            <Stack gap={4} mt={4}>
-              <Radio value="this_session" label="This session only" />
-              <Radio value="shared" label={`All ${sharing.length + 1} sessions sharing ${node.origin}`} />
-              {(scopes[entry] ?? "this_session") === "shared" && sharing.length > 0 && (
-                <Text size="xs" c="dimmed" ff="monospace" pl="lg">
-                  {sharing.join(", ")}
-                </Text>
-              )}
-            </Stack>
-          </Radio.Group>
         )}
         {node.importedWith ? (
           <Group gap="xs" aria-label="Imported with">
@@ -307,21 +289,23 @@ function ComponentDialog({
             Not written in the session file, and no component of its name is in the catalog to edit it with.
           </Text>
         ) : (
-          <Form
-            session={current.session}
-            base={view.session}
-            baseFile={view.path}
-            components={current.components}
-            catalog={catalog}
-            problems={problems}
-            overrides={overrides}
-            selected={selected}
-            root={checkpoint?.path}
-            rootSchema={importSchema}
-            onSelect={setSelected}
-            onOverride={onOverride}
-            onReset={onReset}
-          />
+          <fieldset disabled={!editable} aria-label="Values" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <Form
+              session={current.session}
+              base={view.session}
+              baseFile={view.path}
+              components={current.components}
+              catalog={catalog}
+              problems={problems}
+              overrides={overrides}
+              selected={selected}
+              root={checkpoint?.path}
+              rootSchema={importSchema}
+              onSelect={setSelected}
+              onOverride={onOverride}
+              onReset={onReset}
+            />
+          </fieldset>
         )}
         <Group justify={onRemove ? "space-between" : "flex-end"}>
           {onRemove && (
@@ -341,7 +325,7 @@ function ComponentDialog({
 function Review({
   overrides,
   moves,
-  scopes,
+  scope,
   plan,
   waiting,
   refused,
@@ -368,7 +352,8 @@ function Review({
   /** The shared file whose session settings move into every session taking them from it. */
   settingsFrom?: string | null;
   onUndoSettings?: () => void;
-  scopes: Record<string, Scope>;
+  /** Where a change is written: its shared file, or this session's own. */
+  scope: (override: Override) => Scope;
   plan: Model<"SessionEditPlanView"> | undefined;
   waiting: boolean;
   refused: { message: string } | null;
@@ -393,7 +378,7 @@ function Review({
       <List size="sm" spacing={6} aria-label="The changes">
         {overrides.map((override, index) => {
           const placed = plan?.placed.find((item) => item.change === index);
-          const shared = scopeOf(scopes, override.path) === "shared";
+          const shared = scope(override) === "shared";
           return (
             <List.Item key={override.path}>
               <Group gap={6} wrap="nowrap" justify="space-between">
@@ -534,14 +519,13 @@ function Review({
 /** The changes one save wrote: taken out of the edit once the session is read again. */
 interface SavedEdit {
   overrides: Override[];
-  scopes: Record<string, Scope>;
   moves: Move[];
   includes: PendingInclude[];
   settingsFrom: string | null;
 }
 
 /** What an undo or redo of a saved change takes out of the edit: nothing (its files are read again). */
-const NOTHING_SAVED: SavedEdit = { overrides: [], scopes: {}, moves: [], includes: [], settingsFrom: null };
+const NOTHING_SAVED: SavedEdit = { overrides: [], moves: [], includes: [], settingsFrom: null };
 
 function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }>; focus?: string }) {
   const navigate = useNavigate();
@@ -549,7 +533,10 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // themselves, open when they wait for Save or a save failed).
   const [changesOpen, setChangesOpen] = useState<boolean | null>(null);
   const [overrides, setOverrides] = useState<Override[]>([]);
+  // The shared components (by their entry) whose shared file is edited here, once chosen: until the page is left.
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
+  // What is about to be changed of shared components, until it is said where (null: nothing asked).
+  const [asking, setAsking] = useState<Changes | null>(null);
   const [moves, setMoves] = useState<Move[]>([]);
   // Shared component files the session is about to include (paths from the repository's root).
   const [includes, setIncludes] = useState<PendingInclude[]>([]);
@@ -563,8 +550,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // `from`: the view it was saved from, which the edit's requests keep until then (none asked again).
   const [reloading, setReloading] = useState<{ saved: SavedEdit; from: ConfigView; failed: boolean } | null>(null);
   // The edit as it is now, read once a save's reload ends (what was changed meanwhile is kept).
-  const latest = useRef<SavedEdit>({ overrides, scopes, moves, includes, settingsFrom });
-  latest.current = { overrides, scopes, moves, includes, settingsFrom };
+  const latest = useRef<SavedEdit>({ overrides, moves, includes, settingsFrom });
+  latest.current = { overrides, moves, includes, settingsFrom };
   const checkpointQueued = useRef(false);
   const layoutKey = `naavik.canvas.v1:${view.path}`;
   const snapshot = (layout = localStorage.getItem(layoutKey)): EditSnapshot =>
@@ -630,12 +617,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const sourcesFrom = reloading?.from ?? view;
   const sources = useMemo(() => sourcesFrom.sources.map(({ path, sha256 }) => ({ path, sha256 })), [sourcesFrom]);
   const edit = useMemo(() => ({ base_file: view.path, sources, overrides, includes }), [view, sources, overrides, includes]);
+  // Taking a component out of the session is this session's, whatever file it comes from.
+  const scope = (override: Override): Scope => (override.remove && override.path in scopes ? "this_session" : scopeOf(scopes, override.path));
   const request = useMemo(
     () => ({
       session_file: view.path,
       sources,
       // The overrides first: a placed change's index is its override's.
-      changes: [...overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })), ...moves,
+      changes: [...overrides.map((override) => ({ override, scope: scope(override) })), ...moves,
         ...includes.map((item) => (typeof item === "string" ? { kind: "include_shared" as const, file: item }
           : { kind: "include_shared" as const, ...item })),
         ...(settingsFrom ? [{ kind: "move_session_settings_into_sessions" as const, file: settingsFrom }] : [])],
@@ -659,9 +648,29 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const onOverride = (override: Override) => { checkpoint(); setOverrides((items) => withOverride(items, override)); };
   const onReset = (address: string) => { checkpoint(); setOverrides((items) => withoutOverride(items, address)); };
   const onMove = (move: Move) => { checkpoint(); setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]); };
-  const apply = (changes: Changes) => {
+  const shared = useMemo(() => sharedComponents(current, view.session, view.path), [current, view]);
+  const copied = (instance: string) => moves.some((move) => move.kind === "stop_taking_component" && move.entry === instance);
+  const editingShared = (item: SharedComponent) => !item.changedHere && scopes[item.entry] === "shared";
+  /** Shared, and not said yet whether it is changed in its shared file or copied. */
+  const undecided = (item: SharedComponent) => !copied(item.instance) && !editingShared(item);
+  const changedShared = (changes: Changes) => [...shared.values()].filter((item) => undecided(item)
+    && changes.overrides.some((override) => under(override.path, item.entry) && !(override.remove && override.path === item.entry)));
+  const make = (changes: Changes) => {
     for (const override of changes.overrides) onOverride(override);
     for (const address of changes.resets) onReset(address);
+  };
+  /** Make `changes`, once it is said where those of a shared component go. */
+  const apply = (changes: Changes) => {
+    if (changedShared(changes).length === 0) make(changes);
+    else setAsking((waiting) => (waiting ? mergedChanges(waiting, changes) : changes));
+  };
+  const editShared = (items: SharedComponent[]) =>
+    setScopes((all) => ({ ...all, ...Object.fromEntries(items.map((item) => [item.entry, "shared" as const])) }));
+  const copyHere = (items: SharedComponent[]) => {
+    checkpoint();
+    const entries = new Set(items.map((item) => item.entry));
+    setScopes((all) => Object.fromEntries(Object.entries(all).filter(([entry]) => !entries.has(entry))));
+    for (const item of items) onMove({ kind: "stop_taking_component", entry: item.instance });
   };
   // What the session gets without writing it (a default instance, or what a dependency pulls in):
   // where its entry goes once written, and the values it starts from.
@@ -774,7 +783,13 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     }
     if (picker?.role) apply(bindRole(view.session, picker.role, instance));
   };
-  const onUndoMove = (instance: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== instance)); };
+  /** A move undone; a copy's changes with it (they are the copy's). */
+  const onUndoMove = (instance: string) => {
+    checkpoint();
+    const entry = copied(instance) ? shared.get(instance)?.entry : undefined;
+    setMoves((items) => items.filter((item) => item.entry !== instance));
+    if (entry !== undefined) setOverrides((items) => items.filter((item) => !under(item.path, entry)));
+  };
   const pending = overrides.length + moves.length + includes.length + (settingsFrom ? 1 : 0);
   const discard = () => {
     checkpoint();
@@ -798,11 +813,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       return;
     }
     const now = latest.current;
-    const left = now.overrides.filter((item) => !saved.overrides.includes(item));
-    setOverrides(left);
-    // A scope stays while a change left is under it, or it was chosen after the save.
-    setScopes(Object.fromEntries(Object.entries(now.scopes).filter(([entry, scope]) =>
-      saved.scopes[entry] !== scope || left.some((item) => under(item.path, entry)))));
+    setOverrides(now.overrides.filter((item) => !saved.overrides.includes(item)));
     setMoves(now.moves.filter((item) => !saved.moves.includes(item)));
     setIncludes(now.includes.filter((file) => !saved.includes.includes(file)));
     setSettingsFrom(now.settingsFrom === saved.settingsFrom ? null : now.settingsFrom);
@@ -810,7 +821,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     setReloading(null);
   };
   const onSave = (withoutHistory = false) => {
-    const saved = { overrides, scopes, moves, includes, settingsFrom };
+    const saved = { overrides, moves, includes, settingsFrom };
     const alsoChanged = new Set(planned.data?.placed.flatMap((item) => item.shared_with) ?? []).size;
     // Saved whatever the checks say: a session may be finished later.
     save.mutate({ ...request, allow_invalid_sessions: true, ...(withoutHistory ? { without_history: true } : {}) }, {
@@ -855,6 +866,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             savedBase: view.session,
             sessionFile: view.path,
             components: drawnFrom.components,
+            shared: drawnFrom.shared,
             files: files.data,
             changed: overrides.map((override) => override.path),
             // What is wrong with each component; the unfilled roles; the pins.
@@ -935,7 +947,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       <Review
         overrides={overrides}
         moves={moves}
-        scopes={scopes}
+        scope={scope}
         plan={planned.error ? undefined : planned.data}
         waiting={waiting}
         refused={planned.error}
@@ -1175,7 +1187,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           files={files.data}
           catalog={catalog}
           overrides={overrides}
-          scopes={scopes}
+          shared={shared.get(open.id)}
+          editable={!shared.has(open.id) || !undecided(shared.get(open.id)!)}
+          editingShared={shared.has(open.id) && editingShared(shared.get(open.id)!)}
+          onEditShared={() => editShared([shared.get(open.id)!])}
+          onCopy={() => copyHere([shared.get(open.id)!])}
           problems={problems}
           moves={moves}
           onOverride={openEntry ? (override) => {
@@ -1196,8 +1212,20 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             setOpen(null);
           } : undefined}
           onOpenImport={() => openInstance(openNode!.importedWith!)}
-          onScope={(entry, scope) => { checkpoint(); setScopes((items) => ({ ...items, [entry]: scope })); }}
           onClose={() => setOpen(null)}
+        />
+      )}
+      {asking && (
+        <AskShared
+          items={changedShared(asking)}
+          sessions={sessionsUsing(changedShared(asking), files.data, view.path)}
+          onEditShared={() => { editShared(changedShared(asking)); make(asking); setAsking(null); }}
+          onCopy={() => { copyHere(changedShared(asking)); make(asking); setAsking(null); }}
+          onDrop={() => {
+            for (const item of changedShared(asking)) if (item.changedHere) onMove({ kind: "drop_session_changes", entry: item.instance });
+            setAsking(null);
+          }}
+          onCancel={() => setAsking(null)}
         />
       )}
       <InsertPicker

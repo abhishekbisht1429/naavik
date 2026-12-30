@@ -61,7 +61,8 @@ def test_an_edit_bringing_in_another_interpolation_is_a_problem(repository, valu
 
 
 def test_saving_an_edit_writes_the_placeholder(repository):
-    path = repository / "configs/a.yaml"
+    path = repository / "configs/own.yaml"
+    path.write_text(SETTINGS + DATA)
     edit = start_edit(path, overrides=[{"path": "flowers102.root", "value": "${path:other}/x"}])
     target = repository / "configs/new.yaml"
     save_session_file(edit, target)

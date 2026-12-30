@@ -1,6 +1,6 @@
 """A component's entry moved between levels: from a session's own file into
 its campaign's or the repository's shared components (`ShareComponent`),
-and back (`KeepInThisSession`). Values never change; the plan says what is
+and back (`StopTakingComponent`). Values never change; the plan says what is
 written, every file or none is."""
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from naavik.config_files.session_edit import (
     SHARED_IN_CAMPAIGN,
     SHARED_IN_REPOSITORY,
     IncludeShared,
-    KeepInThisSession,
     SessionChange,
     ShareComponent,
+    StopTakingComponent,
     plan_session_edit,
     save_session_edit,
     start_session_edit,
@@ -98,13 +98,13 @@ def test_a_session_already_including_files_includes_the_new_fragment_last(tmp_pa
                                                     "../shared-components/checkpointer.yaml"]
 
 
-def test_keeping_in_this_session_writes_the_entry_back_and_drops_a_fragment_holding_only_it(tmp_path):
+def test_copying_to_this_session_writes_the_entry_back_and_drops_a_fragment_holding_only_it(tmp_path):
     root = _campaign(tmp_path)
     save_session_edit(start_session_edit(_session(root), changes=[
         ShareComponent("checkpointer", SHARED_IN_CAMPAIGN)]), root=root)
     before = _loaded(_session(root))
 
-    save_session_edit(start_session_edit(_session(root), changes=[KeepInThisSession("checkpointer")]), root=root)
+    save_session_edit(start_session_edit(_session(root), changes=[StopTakingComponent("checkpointer")]), root=root)
 
     assert _loaded(_session(root)) == before
     own = _written(_session(root))
@@ -113,20 +113,20 @@ def test_keeping_in_this_session_writes_the_entry_back_and_drops_a_fragment_hold
     assert (root / "campaigns/vit/shared-components/checkpointer.yaml").exists()
 
 
-def test_keeping_in_this_session_keeps_a_fragment_that_holds_more(tmp_path):
+def test_copying_to_this_session_keeps_a_fragment_that_holds_more(tmp_path):
     root = _campaign(tmp_path, {
         "shared-components/common.yaml": CHECKPOINTS + "timer: {call_every: 5}\n",
         "campaigns/vit/sessions/small.yaml": "includes: [../../../shared-components/common.yaml]\n" + SETTINGS,
     })
     before = _loaded(_session(root))
 
-    save_session_edit(start_session_edit(_session(root), changes=[KeepInThisSession("checkpointer")]), root=root)
+    save_session_edit(start_session_edit(_session(root), changes=[StopTakingComponent("checkpointer")]), root=root)
 
     assert _loaded(_session(root)) == before
     own = _written(_session(root))
-    assert own["includes"] == ["../../../shared-components/common.yaml"]
+    assert own["includes"] == [{"file": "../../../shared-components/common.yaml", "components": ["timer"]}]
     assert own["checkpointer"] == {"checkpoint_every": 10}
-    # The session's own values now win over the fragment's later changes.
+    # The fragment's later changes of it no longer reach the session.
     (root / "shared-components/common.yaml").write_text("checkpointer:\n  checkpoint_every: 99\n"
                                                         "timer: {call_every: 5}\n")
     assert _loaded(_session(root))["checkpointer"]["checkpoint_every"] == 10
@@ -142,7 +142,7 @@ def test_keeping_in_this_session_keeps_a_fragment_that_holds_more(tmp_path):
     ({}, ShareComponent("checkpointer", SHARED_IN_CAMPAIGN, "../out"), "fragment's name"),
     ({"campaigns/vit/shared-components/checkpointer.yaml": "x: 1\n"},
      ShareComponent("checkpointer", SHARED_IN_CAMPAIGN), "never written over"),
-    ({}, KeepInThisSession("checkpointer"), "own file only already"),
+    ({}, StopTakingComponent("checkpointer"), "own file only already"),
 ])
 def test_a_move_that_cannot_be_made_is_refused_and_writes_nothing(tmp_path, files, change, refusal):
     root = _campaign(tmp_path, files)
@@ -208,18 +208,18 @@ def test_a_refused_save_leaves_no_folder_behind(tmp_path):
 @pytest.mark.parametrize("change", [
     ShareComponent("checkpointer", SHARED_IN_CAMPAIGN),
     ShareComponent("checkpointer", SHARED_IN_REPOSITORY, "saving/often.yaml"),
-    KeepInThisSession("checkpointer"),
+    StopTakingComponent("checkpointer"),
 ])
 def test_a_move_round_trips_through_its_mapping(change):
     assert type(change).from_mapping(change.to_mapping()) == change
 
 
 @pytest.mark.parametrize("cls, data", [
-    (ShareComponent, {"kind": "keep_in_this_session", "entry": "x"}),
+    (ShareComponent, {"kind": "stop_taking_component", "entry": "x"}),
     (ShareComponent, {"kind": "share_component", "entry": "x"}),
     (ShareComponent, {"kind": "share_component", "entry": "x", "level": "campaign", "other": 1}),
-    (KeepInThisSession, {"kind": "keep_in_this_session", "entry": 3}),
-    (KeepInThisSession, ["keep_in_this_session"]),
+    (StopTakingComponent, {"kind": "stop_taking_component", "entry": 3}),
+    (StopTakingComponent, ["stop_taking_component"]),
 ])
 def test_a_malformed_mapping_is_refused(cls, data):
     with pytest.raises(ValueError):

@@ -19,7 +19,6 @@ from naavik.config_files.session_edit import (
     SHARED,
     SHARED_IN_REPOSITORY,
     IncludeShared,
-    KeepInThisSession,
     SessionChange,
     ShareComponent,
     StopTakingComponent,
@@ -139,7 +138,7 @@ def test_a_component_a_file_lists_but_the_session_does_not_take_can_be_shared(tm
     assert load_session(root / "small.yaml").session == before
 
 
-def test_keeping_the_only_component_an_item_takes_drops_the_item(tmp_path):
+def test_copying_the_only_component_an_item_takes_drops_the_item(tmp_path):
     root = _repository(tmp_path, {
         "small.yaml": ("includes:\n  - file: hooks.yaml\n    components: [checkpointer]\n"
                        "  - file: hooks.yaml\n    components: [timer]\n" + SETTINGS),
@@ -147,7 +146,7 @@ def test_keeping_the_only_component_an_item_takes_drops_the_item(tmp_path):
     })
     before = load_session(root / "small.yaml").session
 
-    save_session_edit(start_session_edit(root / "small.yaml", changes=[KeepInThisSession("checkpointer")]),
+    save_session_edit(start_session_edit(root / "small.yaml", changes=[StopTakingComponent("checkpointer")]),
                       root=root)
 
     written = _written(root / "small.yaml")
@@ -162,7 +161,7 @@ def test_a_session_saved_in_another_folder_names_the_items_file_from_there(tmp_p
         "configs/common/hooks.yaml": HOOKS,
     })
     edit = edits.start_edit(root / "configs/small.yaml", overrides=[
-        {"component": "checkpointer", "path": "checkpoint_every", "value": 5}])
+        {"path": "session_config.max_iterations", "value": 5}])
 
     (root / "elsewhere/deeper").mkdir(parents=True)
     edits.save_session_file(edit, root / "elsewhere/deeper/copy.yaml")
@@ -170,7 +169,7 @@ def test_a_session_saved_in_another_folder_names_the_items_file_from_there(tmp_p
     copy = root / "elsewhere/deeper/copy.yaml"
     assert _written(copy)["includes"] == [
         {"file": "../../configs/common/hooks.yaml", "components": ["checkpointer"]}]
-    assert load_session(copy).session["checkpointer"] == {"checkpoint_every": 5}
+    assert load_session(copy).session["session_config"]["max_iterations"] == 5
 
 
 # -- including some components of a shared file, and no longer taking one --------------------

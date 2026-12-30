@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -270,6 +270,11 @@ class ResolvedEdit:
     texts: dict[Path, ScalarText]
     problems: tuple[Problem, ...] = field(default=())
     launch_problems: tuple[Problem, ...] = field(default=())
+    #: The base's components that files it includes give (whatever the base
+    #: file itself sets of them), each with those files. Such a component is
+    #: changed in its shared file, or copied into the session: never on top
+    #: of what the shared file gives it.
+    shared: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def conflict(self) -> bool:
@@ -348,6 +353,9 @@ def _resolved(edit: ConfigEdit, loaded, reader: ConfigReader, owned) -> Resolved
     files = _taken_parts(loaded.sources, read=read)
     depth = _depths(loaded.sources)
     texts_of = {path: _scalar_texts(text, read[path]) for path, text in texts.items()}
+    included = [path for path in files if path != loaded.sources[0].path]
+    shared = {component.instance: given for component in session_components(base)
+              if (given := tuple(path for path in included if _has(files[path], component.path)))}
 
     origins: dict[Path, Origin] = {}
     texts: dict[Path, ScalarText] = {}
@@ -393,7 +401,7 @@ def _resolved(edit: ConfigEdit, loaded, reader: ConfigReader, owned) -> Resolved
         Problem(shared_settings_problem(source, key), ProblemKind.INVALID_VALUE,
                 Location(file=source.path, path=(key,)))
         for source in loaded.shared_settings for key in source.keys)
-    return ResolvedEdit(session, origins, texts, tuple(problems), launch_problems)
+    return ResolvedEdit(session, origins, texts, tuple(problems), launch_problems, shared)
 
 
 def _conflicts(started: tuple[ConfigSource, ...], now: list[ConfigSource]):
@@ -781,8 +789,9 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
 
     Refused (`PlanError`, every problem) when the edit does not apply, a
     file it started from has changed (a conflict), a change cannot be
-    written into the file (removing what an include sets), or the written
-    file would not load back as the edit's session. `target` must not exist,
+    written into the file (removing what an include sets, changing a
+    component an included file gives), or the written file would not load
+    back as the edit's session. `target` must not exist,
     unless `expected_sha256` is its current content's hash (it was not
     changed since it was read). `history`: how the save is recorded in the
     version history of the repository at `root` (`versions.recording`;
@@ -793,6 +802,7 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
         raise ValueError("recording a save in the version history needs the repository's root")
     target_path = os.path.realpath(os.fspath(target))
     writing.check_target_file(target_path, expected_sha256)
+    _refuse_changes_of_shared_components(edit)
     data = edited_file_text(edit, target_path)
     changed = [override.get("path") or override.get("component") for override in edit.overrides]
     summary = (f"edited {', '.join(map(str, changed[:6]))}" + (f" and {len(changed) - 6} more" if len(changed) > 6
@@ -801,6 +811,25 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
                             summary=summary):
         sha256 = writing.replace_file(target_path, data, expected_sha256)
     return ConfigSource(target_path, sha256, None)
+
+
+def _refuse_changes_of_shared_components(edit: ConfigEdit) -> None:
+    """`PlanError` when `edit` changes a component a file its base includes
+    gives: one file cannot hold such a change (`session_edit` changes the
+    shared file, or copies the component into the session)."""
+    if not edit.overrides:
+        return
+    reader = LocalFiles()
+    base = resolve_or_refuse(edit.with_overrides(()), reader=reader, owned=())
+    problems = []
+    for index, override in enumerate(edit.overrides):
+        for name in changed_components(base.session, override, base.shared):
+            problems.append(Problem(
+                f"overrides[{index}]: {name} comes from {', '.join(base.shared[name])}, a shared file: change it there, "
+                "or copy it into this session first (the session's canvas does both)",
+                ProblemKind.INVALID_VALUE, Location(path=("overrides", Item(index)))))
+    if problems:
+        raise PlanError(problems)
 
 
 def edited_file_text(edit: ConfigEdit, target: str, *, reader: ConfigReader | None = None) -> bytes:
@@ -872,8 +901,52 @@ def _check_written(data: bytes, target_path: str, session: dict, reader: ConfigR
     except ConfigFileError as error:
         raise PlanError([Problem(f"the file to write would not load: {error}")]) from None
     if reloaded != session:
-        raise PlanError([Problem("the file to write would not load as the edited session; "
-                                 "nothing was written")])
+        raise PlanError([Problem("the file to write would not load as the edited session "
+                                 f"({differences(session, reloaded)}); nothing was written")])
+
+
+#: How many differing values `differences` names before it counts the rest.
+_NAMED_DIFFERENCES = 4
+
+
+def differences(wanted: Mapping, made: Mapping) -> str:
+    """Where the session `made` differs from the one `wanted`, in words."""
+    found: list[str] = []
+
+    def compare(path: Path, want: Any, have: Any) -> None:
+        if want == have:
+            return
+        if isinstance(want, Mapping) and isinstance(have, Mapping):
+            for key in dict.fromkeys([*want, *have]):
+                if key not in have:
+                    found.append(f"{_shown_path((*path, key))} would be missing")
+                elif key not in want:
+                    found.append(f"{_shown_path((*path, key))} would still be set")
+                else:
+                    compare((*path, key), want[key], have[key])
+            return
+        found.append(f"{_shown_path(path)} would be {have!r}, not {want!r}")
+
+    compare((), wanted, made)
+    named = "; ".join(found[:_NAMED_DIFFERENCES])
+    return named + (f"; and {len(found) - _NAMED_DIFFERENCES} more" if len(found) > _NAMED_DIFFERENCES else "")
+
+
+def changed_components(session: Mapping, override: Mapping, names: Iterable[str]) -> list[str]:
+    """Those of `names` (components of `session`) whose entry `override`
+    changes; none for one it takes out of the session whole."""
+    removing = override.get("remove") is True
+    if removing and "path" not in override:
+        return []
+    target, _ = addresses.parse_address(override, "")
+    where = None if target is None else addresses.concrete_path(session, target)
+    if where is None:
+        return []
+    entries = {name: framework.find_entry_path(session, name) for name in names}
+    if removing and tuple(where) in {tuple(entry) for entry in entries.values() if entry}:
+        return []
+    return [name for name, entry in entries.items() if entry
+            and all(one == other for one, other in zip(entry, where))]
 
 
 def _apply_to_file(own, merged: dict, edited: dict, override: Mapping,
@@ -930,7 +1003,7 @@ def narrowed_includes(includes: Any, file: str, component: str, path: Path,
                                      f"({name}), then take {component} out")
                 keys = sorted({str(leaf[0]) for leaf in extra if leaf})
                 raise ValueError(f"{name} gives {', '.join(keys)} besides components, which an include "
-                                 f"taking some of its components cannot keep; keep {component} in this session instead")
+                                 f"taking some of its components cannot keep; take them out of {name} first")
         replacements.append((item, {INCLUDE_FILE_KEY: name, INCLUDE_COMPONENTS_KEY: others} if others else None))
     return replacements
 

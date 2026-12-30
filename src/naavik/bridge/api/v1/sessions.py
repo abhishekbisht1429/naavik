@@ -321,14 +321,6 @@ class ShareComponentView(ApiModel):
     fragment: str | None = None
 
 
-class KeepInThisSessionView(ApiModel):
-    """Write a component's entry into the session's own file as the session
-    gets it now (`session_edit.KeepInThisSession`)."""
-
-    kind: Literal["keep_in_this_session"]
-    entry: str
-
-
 class IncludeSharedView(ApiModel):
     """Have the session include a shared component file, by its path from
     the repository's root (`session_edit.IncludeShared`); `components`:
@@ -345,6 +337,15 @@ class StopTakingComponentView(ApiModel):
     (`session_edit.StopTakingComponent`)."""
 
     kind: Literal["stop_taking_component"]
+    entry: str
+
+
+class DropSessionChangesView(ApiModel):
+    """Take what the session's own file sets of a shared component out of
+    it: the component is as its shared file gives it
+    (`session_edit.DropSessionChanges`)."""
+
+    kind: Literal["drop_session_changes"]
     entry: str
 
 
@@ -367,9 +368,9 @@ def _change_kind(value: Any) -> str:
 AnySessionChangeView = Annotated[
     Annotated[SessionChangeView, Tag("override")]
     | Annotated[ShareComponentView, Tag("share_component")]
-    | Annotated[KeepInThisSessionView, Tag("keep_in_this_session")]
     | Annotated[IncludeSharedView, Tag("include_shared")]
     | Annotated[StopTakingComponentView, Tag("stop_taking_component")]
+    | Annotated[DropSessionChangesView, Tag("drop_session_changes")]
     | Annotated[MoveSessionSettingsIntoSessionsView, Tag("move_session_settings_into_sessions")],
     Discriminator(_change_kind)]
 
@@ -403,10 +404,10 @@ class SessionEditRequest(SavingHistory):
                 changes.append(session_edit.IncludeShared.from_mapping(change.model_dump(exclude_none=True)))
             elif isinstance(change, StopTakingComponentView):
                 changes.append(session_edit.StopTakingComponent.from_mapping(change.model_dump()))
-            elif isinstance(change, MoveSessionSettingsIntoSessionsView):
-                changes.append(session_edit.MoveSessionSettingsIntoSessions.from_mapping(change.model_dump()))
+            elif isinstance(change, DropSessionChangesView):
+                changes.append(session_edit.DropSessionChanges.from_mapping(change.model_dump()))
             else:
-                changes.append(session_edit.KeepInThisSession.from_mapping(change.model_dump()))
+                changes.append(session_edit.MoveSessionSettingsIntoSessions.from_mapping(change.model_dump()))
         return session_edit.SessionEdit(str(file), sources, tuple(changes))
 
 

@@ -56,14 +56,14 @@ def _change(value, scope=THIS_SESSION, path="checkpointer.checkpoint_every"):
 
 
 def test_a_change_for_this_session_goes_to_its_own_file(shared):
-    edit = start_session_edit(shared / "a.yaml").with_changes([_change(20)])
+    edit = start_session_edit(shared / "alone.yaml").with_changes([_change(20)])
 
     plan = plan_session_edit(edit, root=shared)
 
     (placed,) = plan.placed
-    assert placed.file == str(shared / "a.yaml") and placed.shared_with == ()
-    assert list(plan.would_write) == [str(shared / "a.yaml")]
-    assert plan.saveable and plan.checks == {str(shared / "a.yaml"): ()}
+    assert placed.file == str(shared / "alone.yaml") and placed.shared_with == ()
+    assert list(plan.would_write) == [str(shared / "alone.yaml")]
+    assert plan.saveable and plan.checks == {str(shared / "alone.yaml"): ()}
 
 
 def test_a_shared_change_goes_where_the_value_is_set_and_says_whom_it_reaches(shared):
@@ -164,7 +164,7 @@ def test_a_shared_change_this_session_hides_with_its_own_is_refused(shared):
 
     (problem,) = plan_session_edit(edit, root=shared).problems
 
-    assert "hides a shared change" in problem.message
+    assert "checkpointer comes from" in problem.message
 
 
 def test_a_change_that_breaks_another_session_is_checked_there_and_not_saved(shared):

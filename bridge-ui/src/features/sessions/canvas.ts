@@ -25,7 +25,7 @@ import type { Model } from "../../api/models";
 import { bundled, byBundle, endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
 import { framesCrossed, type Rect, routeWires, type Wire } from "./orthogonal";
 import { type FlankSide, gapFor, LINE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
-import { addressOf, componentAt, type ConfigNode, nodeAt, type Path, type Problem, type SessionComponent } from "../configs/session";
+import { addressOf, componentAt, type ConfigNode, nodeAt, type Path, type Problem, type SessionComponent, type SharedIn } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
 export type ConfigFileGraph = Model<"ConfigFileGraphView">;
@@ -72,6 +72,8 @@ export interface CanvasNode {
   importedConfig?: Record<string, unknown> | null;
   /** How many other sessions share that file. */
   sharedWith?: number;
+  /** A shared component the session's own file sets values of too. */
+  changedHere?: boolean;
   /** How many of its values the edit changes. */
   changed: number;
   /** Why its context keys are not known without building it. */
@@ -234,6 +236,12 @@ export function originFiles(base: ConfigNode, path: Path): Set<string> {
   return files;
 }
 
+/** The shared files giving the component whose entry is at `path`: those the session at `sessionFile` includes
+ * (`given`, as the bridge read them, whatever its own file sets of it too; none: its own). */
+export function sharedFilesOf(given: string[] | undefined, path: Path, base: ConfigNode, sessionFile: string): string[] {
+  return [...new Set([...given ?? [], ...originFiles(base, path)])].filter((file) => file !== sessionFile);
+}
+
 /** The other sessions a change of `file` reaches: those including it, or
  * including a file that does, and so on. */
 export function sessionsSharing(files: ConfigFileGraph, file: string, session: string): string[] {
@@ -285,6 +293,8 @@ export interface CanvasInput {
   savedBase?: ConfigNode;
   sessionFile: string;
   components: SessionComponent[];
+  /** The shared files giving its components, as the bridge read them. */
+  shared?: SharedIn;
   files: ConfigFileGraph | undefined;
   /** The addresses the edit changes. */
   changed: string[];
@@ -310,7 +320,7 @@ function unique(names: string[]): string[] {
 
 // -- the layout ------------------------------------------------------------------------------
 
-type Placed = Pick<CanvasNode, "group" | "entry" | "origin" | "sharedWith" | "changed">;
+type Placed = Pick<CanvasNode, "group" | "entry" | "origin" | "sharedWith" | "changedHere" | "changed">;
 type Unplaced = Omit<CanvasNode, "x" | "y" | "width" | "height" | "parent">;
 
 const pair = (source: string, target: string) => JSON.stringify([source, target]);
@@ -370,7 +380,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const entry = checkpointImports.get(name)?.path ?? entries.get(name);
     // Not written (a default instance, or pulled in by a dependency): the session's all the same.
     if (!entry) return { group: "own", changed: 0 };
-    const sharedOrigin = (config: ConfigNode) => [...originFiles(config, entry)].find((file) => file !== sessionFile);
+    const sharedOrigin = (config: ConfigNode) => sharedFilesOf(input.shared?.[name], entry, config, sessionFile)[0];
     const origin = (input.savedBase && sharedOrigin(input.savedBase)) ?? sharedOrigin(base);
     if (origin === undefined) return { group: "own", entry, changed: changedUnder(changed, entry) };
     return {
@@ -378,6 +388,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       entry,
       origin,
       sharedWith: files ? sessionsSharing(files, origin, sessionFile).length : undefined,
+      changedHere: originFiles(input.savedBase ?? base, entry).has(sessionFile) || undefined,
       changed: changedUnder(changed, entry),
     };
   };

@@ -460,3 +460,11 @@ test("optional built-ins are offered where installed, shown greyed where not, an
   expect(greyed.getAttribute("aria-disabled")).toBe("true");
   expect(within(dialog).queryByRole("button", { name: /imagenet/ })).toBeNull();
 });
+
+test("a component a shared file gives is read-only here: the canvas edits the shared file, or copies it", async () => {
+  renderAt(`/configs/${FILE}`, (url) => (url.pathname === `/api/v1/configs/${FILE}`
+    ? json({ ...VIEW, shared: { optimizer: ["configs/model.yaml"] } }) : undefined));
+  const form = await openOptimizer();
+  expect(within(form).getByLabelText("optimizer.lr").matches(":disabled")).toBe(true);
+  expect(screen.getByRole("link", { name: "Open optimizer on the canvas" }).getAttribute("href")).toBe(`/sessions/${FILE}?focus=optimizer`);
+});

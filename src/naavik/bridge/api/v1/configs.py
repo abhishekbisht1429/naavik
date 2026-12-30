@@ -203,6 +203,10 @@ def _components(resolved: edits.ResolvedEdit) -> list[SessionComponentView]:
     return [SessionComponentView.model_validate(component) for component in resolved.components]
 
 
+def _shared(resolved: edits.ResolvedEdit, root) -> dict[str, list[str]]:
+    return {instance: [_shown(file, root) for file in files] for instance, files in resolved.shared.items()}
+
+
 class ConfigView(ApiModel):
     """A session file: its text as written, its content's hash (what a save
     over it expects), the files it is built from, and the session they make
@@ -214,6 +218,8 @@ class ConfigView(ApiModel):
     sources: list[ConfigSourceView]
     session: ConfigNode
     components: list[SessionComponentView]
+    #: The components files the session includes give, by instance, each with those files (`edits.ResolvedEdit.shared`).
+    shared: dict[str, list[str]]
     problems: list[ErrorProblem]
     #: What stops the session from launching but not an edit of it.
     launch_problems: list[ErrorProblem] = []
@@ -237,7 +243,7 @@ def config(path: str, request: Request):
     return ConfigView(path=_shown(str(file), root), sha256=edit.sources[0].sha256,
                       text=(reader.read(str(file)) or b"").decode("utf-8"),
                       sources=_sources(edit.sources, root), session=_tree(resolved, root),
-                      components=_components(resolved),
+                      components=_components(resolved), shared=_shared(resolved, root),
                       problems=_problems(resolved.problems, root),
                       launch_problems=_problems(resolved.launch_problems, root))
 
@@ -475,6 +481,8 @@ class ResolvedView(ApiModel):
 
     session: ConfigNode
     components: list[SessionComponentView]
+    #: The components files the session includes give, by instance, each with those files (`edits.ResolvedEdit.shared`).
+    shared: dict[str, list[str]]
     problems: list[ErrorProblem]
     #: What stops the session it makes from launching but not the edit.
     launch_problems: list[ErrorProblem] = []
@@ -486,7 +494,7 @@ def resolve_edit(edit: Edit, request: Request) -> Any:
     """The session an edit makes, as its base is now."""
     root = _root(request)
     resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
-    return ResolvedView(session=_tree(resolved, root), components=_components(resolved),
+    return ResolvedView(session=_tree(resolved, root), components=_components(resolved), shared=_shared(resolved, root),
                         problems=_problems(resolved.problems, root),
                         launch_problems=_problems(resolved.launch_problems, root), conflict=resolved.conflict)
 

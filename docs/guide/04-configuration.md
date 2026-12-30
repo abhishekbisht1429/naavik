@@ -206,6 +206,9 @@ clip_gradients: {max_norm: 3.0}
   top. Mappings merge key by key; **every other value, lists included, is
   replaced whole**, so a fragment's `steps` order or freezing `rules` is
   replaced, not appended to.
+  A session file that sets a value of a component a fragment gives, as above,
+  is written by hand: the control room changes such a component in its shared
+  file, or copies it into the session (see **Changing a shared value** below).
 - Paths are **relative to the file that names them**. A fragment may have
   its own `includes`, merged under the fragment's own settings.
 - **Two fragments may not set one value differently**: that is an error
@@ -275,10 +278,10 @@ A Python program can load a file the same way:
 mapping that still lists `includes` refuses it.
 
 **Changing a shared value.** In the control room, a session opens as its
-canvas, and a value that comes from a fragment asks, as you change it,
-whether the change is for **this session only** (the default: written in
-the session's own file, on top of the fragment) or for **all the sessions
-sharing it** (written in the fragment). Before saving you see every
+canvas, and a component that comes from a fragment is read-only until you
+choose: **Edit the shared file** (every session sharing it gets the change)
+or **Copy to this session** (the component is written into the session's
+own file, and no longer follows the fragment). Before saving you see every
 session and mission it reaches and what each one's check says; saving
 writes every file at once or none. The canvas saves a change by itself once
 it is checked, and every save is kept in the checkout's
@@ -333,7 +336,7 @@ repository's `shared-components/` (shared by every campaign), never from
 another campaign's: `naavik validate` and a launch refuse that, naming the
 include. In the control room, a component's dialog moves its configuration
 into either place (**Share in campaign**, **Share globally**), or
-back into one session (**Keep in this session**).
+copies a shared one into the session (**Copy to this session**).
 
 ## Running a config
 

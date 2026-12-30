@@ -180,10 +180,39 @@ def test_a_shared_change_is_planned_where_the_value_is_set(api, repository):
 
 
 def test_a_change_for_this_session_only_goes_to_its_own_file_and_checks_only_it(api, repository):
-    plan = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[change(5)])).json()
+    plan = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[
+        change(5, path="session_config.max_iterations", component=None)])).json()
 
     assert plan["placed"] == [{"change": 0, "file": "configs/a.yaml", "shared_with": []}]
     assert [check["session"] for check in plan["checks"]] == ["configs/a.yaml"]
+
+
+def test_a_shared_component_is_copied_and_changed_in_one_save(api, repository):
+    """`GET /configs` says which are shared; one is changed here only as a copy."""
+    def shared():
+        return api.get("/api/v1/configs/configs/a.yaml").json()["shared"]
+
+    assert shared() == {"checkpointer": ["configs/common/checkpoints.yaml"]}
+    refused = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[change(5)])).json()
+    assert "checkpointer comes from" in refused["problems"][0]["message"] and not refused["writable"]
+
+    saved = api.post("/api/v1/session-edits", json=edit(api, changes=[
+        change(5), {"kind": "stop_taking_component", "entry": "checkpointer"}]))
+
+    assert saved.status_code == 201, saved.text
+    assert [item["path"] for item in saved.json()] == ["configs/a.yaml"]
+    assert shared() == {}
+
+
+def test_a_sessions_changes_of_a_shared_component_are_dropped(api, repository):
+    own = repository / "configs/a.yaml"
+    own.write_text(own.read_text() + "checkpointer: {checkpoint_every: 3}\n")
+
+    saved = api.post("/api/v1/session-edits", json=edit(api, changes=[
+        {"kind": "drop_session_changes", "entry": "checkpointer"}]))
+
+    assert saved.status_code == 201, saved.text
+    assert "checkpointer" not in own.read_text()
 
 
 def test_an_edit_is_saved_whole_and_a_stale_one_is_refused(api, repository):

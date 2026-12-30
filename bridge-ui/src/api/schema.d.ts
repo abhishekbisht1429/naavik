@@ -4895,6 +4895,10 @@ export interface components {
             session: components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"];
             /** Components */
             components: components["schemas"]["SessionComponentView"][];
+            /** Shared */
+            shared: {
+                [key: string]: string[];
+            };
             /** Problems */
             problems: components["schemas"]["ErrorProblem"][];
             /**
@@ -5172,6 +5176,21 @@ export interface components {
              * @default false
              */
             preview_data_migration?: boolean;
+        };
+        /**
+         * DropSessionChangesView
+         * @description Take what the session's own file sets of a shared component out of
+         *     it: the component is as its shared file gives it
+         *     (`session_edit.DropSessionChanges`).
+         */
+        DropSessionChangesView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "drop_session_changes";
+            /** Entry */
+            entry: string;
         };
         /**
          * Edit
@@ -6167,20 +6186,6 @@ export interface components {
             node: string | null;
             /** Experiment */
             experiment: string | null;
-        };
-        /**
-         * KeepInThisSessionView
-         * @description Write a component's entry into the session's own file as the session
-         *     gets it now (`session_edit.KeepInThisSession`).
-         */
-        KeepInThisSessionView: {
-            /**
-             * Kind
-             * @constant
-             */
-            kind: "keep_in_this_session";
-            /** Entry */
-            entry: string;
         };
         /**
          * KeptResultsView
@@ -8582,6 +8587,10 @@ export interface components {
             session: components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"];
             /** Components */
             components: components["schemas"]["SessionComponentView"][];
+            /** Shared */
+            shared: {
+                [key: string]: string[];
+            };
             /** Problems */
             problems: components["schemas"]["ErrorProblem"][];
             /**
@@ -9121,7 +9130,7 @@ export interface components {
              * Changes
              * @default []
              */
-            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"] | components["schemas"]["StopTakingComponentView"] | components["schemas"]["MoveSessionSettingsIntoSessionsView"])[];
+            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["IncludeSharedView"] | components["schemas"]["StopTakingComponentView"] | components["schemas"]["DropSessionChangesView"] | components["schemas"]["MoveSessionSettingsIntoSessionsView"])[];
             /**
              * Allow Invalid Sessions
              * @default false

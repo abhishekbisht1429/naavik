@@ -119,7 +119,7 @@ def test_a_path_outside_the_repository_is_refused(api, repository):
     assert response.status_code == 403
 
 
-def test_a_component_is_shared_and_kept_through_the_session_edit(api, repository):
+def test_a_component_is_shared_and_copied_back_through_the_session_edit(api, repository):
     api.post("/api/v1/campaigns", json={"name": "vit"})
     (repository / "campaigns/vit/sessions").mkdir(parents=True)
     session = repository / "campaigns/vit/sessions/small.yaml"
@@ -138,8 +138,8 @@ def test_a_component_is_shared_and_kept_through_the_session_edit(api, repository
     assert api.get("/api/v1/campaigns/vit").json()["shared_components"] == [
         "campaigns/vit/shared-components/checkpointer.yaml"]
 
-    keep = {"kind": "keep_in_this_session", "entry": "checkpointer"}
-    assert api.post("/api/v1/session-edits", json=edit(keep)).status_code == 201
+    copy = {"kind": "stop_taking_component", "entry": "checkpointer"}
+    assert api.post("/api/v1/session-edits", json=edit(copy)).status_code == 201
     assert "checkpoint_every: 10" in session.read_text()
 
 

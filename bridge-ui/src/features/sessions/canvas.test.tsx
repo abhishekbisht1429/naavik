@@ -697,7 +697,7 @@ test("a shared value changed for every session sharing it is reviewed, checked a
   fireEvent.click(await canvasNode("optimizer"));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getAllByText(`from ${SHARED}`).length).toBeGreaterThan(0);      // the entry, and its value
-  fireEvent.click(within(dialog).getByLabelText(`All 2 sessions sharing ${SHARED}`));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Edit the shared file" }));
   expect(within(dialog).getByText("configs/large.yaml")).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("optimizer.lr"), { target: { value: "1e-3" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
@@ -831,11 +831,11 @@ function describing(answer = bridge()) {
   return (url: URL, sent: Sent) => (url.pathname === "/api/v1/session-config" ? json(DESCRIBED) : answer(url, sent));
 }
 
-test("a component is shared in the campaign or across campaigns, a shared one kept here, reviewed and saved", async () => {
+test("a component is shared in the campaign or across campaigns, a shared one copied here, reviewed and saved", async () => {
   const { sent } = renderAt(`/sessions/${FILE}`, bridge());
   fireEvent.click(await canvasNode("train"));
   let dialog = await screen.findByRole("dialog");
-  expect(within(dialog).queryByRole("button", { name: "Keep in this session" })).toBeNull();      // its own entry
+  expect(within(dialog).queryByRole("button", { name: "Copy to this session" })).toBeNull();      // its own entry
   fireEvent.click(within(dialog).getByRole("button", { name: "Share globally" }));
   expect(within(dialog).getByText(/shared globally when saved/)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "undo" }));
@@ -845,17 +845,17 @@ test("a component is shared in the campaign or across campaigns, a shared one ke
   fireEvent.click(await canvasNode("optimizer"));
   dialog = await screen.findByRole("dialog");
   expect(within(dialog).queryByRole("button", { name: "Share in campaign" })).toBeNull();        // shared already
-  fireEvent.click(within(dialog).getByRole("button", { name: "Keep in this session" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Copy to this session" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
   const changes = await screen.findByRole("region", { name: "Changes" });
   expect(within(changes).getByText(/shared in its campaign/)).toBeTruthy();
-  expect(within(changes).getByText(/kept in this session alone/)).toBeTruthy();
+  expect(within(changes).getByText(/copied to this session/)).toBeTruthy();
   await waitFor(() =>
     expect(posted(sent, "/api/v1/session-edits/plan").at(-1)?.body).toEqual({
       session_file: FILE,
       sources: [{ path: FILE, sha256: "s1" }, { path: SHARED, sha256: "s2" }],
-      changes: [{ kind: "share_component", entry: "train", level: "campaign" }, { kind: "keep_in_this_session", entry: "optimizer" }],
+      changes: [{ kind: "share_component", entry: "train", level: "campaign" }, { kind: "stop_taking_component", entry: "optimizer" }],
     }),
   );
   fireEvent.click(within(changes).getByRole("button", { name: "Undo moving optimizer" }));
@@ -1432,16 +1432,16 @@ test("only the components ticked of a shared file are taken: the session include
     .toContainEqual({ kind: "include_shared", ...taking }));
 }, 20_000);
 
-test("a component taken from a shared file is taken out of it into the session", async () => {
+test("a component taken from a shared file is copied to the session", async () => {
   const { sent } = renderAt(`/sessions/${FILE}`, bridge());
   fireEvent.click(await canvasNode("optimizer"));
   const dialog = await screen.findByRole("dialog");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Take out of the shared file" }));
-  expect(within(dialog).getByText(/taken out of its shared file into this session when saved/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Copy to this session" }));
+  expect(within(dialog).getByText(/copied to this session when saved/)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
   const changes = await screen.findByRole("region", { name: "Changes" });
-  expect(within(changes).getByText(/taken out of its shared file into this session/)).toBeTruthy();
+  expect(within(changes).getByText(/copied to this session/)).toBeTruthy();
   await waitFor(() => expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes)
     .toEqual([{ kind: "stop_taking_component", entry: "optimizer" }]));
 }, 20_000);
@@ -1462,8 +1462,7 @@ test("a component listed under its group (resources, steps) is moved by its name
   });
   const planned = () => (posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] } | undefined)?.changes;
   for (const [component, button, move] of [
-    ["optimizer", "Take out of the shared file", { kind: "stop_taking_component", entry: "optimizer" }],
-    ["optimizer", "Keep in this session", { kind: "keep_in_this_session", entry: "optimizer" }],
+    ["optimizer", "Copy to this session", { kind: "stop_taking_component", entry: "optimizer" }],
     ["train", "Share in campaign", { kind: "share_component", entry: "train", level: "campaign" }],
     ["train", "Share globally", { kind: "share_component", entry: "train", level: "repository" }],
   ] as const) {
@@ -2058,7 +2057,7 @@ test("an edit's refusal is shortened between words, without its place in the req
     ? json({ problems: [{ message: `changes[0]: ${reason}`, kind: "invalid_value", location: null }], checks: [], placed: [], would_write: [], saveable: false })
     : answer(url, request));
   fireEvent.click(await canvasNode("optimizer"));
-  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Take out of the shared file" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Copy to this session" }));
 
   const changes = await screen.findByRole("region", { name: "Changes" });
   const shown = await within(changes).findByText(/^optimizer cannot leave a shared file .*…$/, {}, { timeout: 4000 });
@@ -2070,4 +2069,98 @@ test("a campaign's session links back to the campaign's sessions", async () => {
   renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/campaigns"
     ? json([{ name: "vit", folder: "configs", sessions: [FILE], missions: [], shared_components: [] }]) : answer(url, request));
   expect((await screen.findByRole("link", { name: "Back to campaign vit" })).getAttribute("href")).toBe("/campaigns/vit?tab=sessions");
+});
+
+describe("a component a shared file gives is changed there, or copied into the session", () => {
+  const LR = { path: "optimizer.lr", value: { text: "1e-3", tag: "float" } };
+  const planned = (sent: (Sent & { url: URL })[]) => (posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] } | undefined)?.changes;
+  const lr = (dialog: HTMLElement) => within(dialog).getByLabelText<HTMLInputElement>("optimizer.lr");
+  /** The bridge, the session's optimizer needing a component; `view` its session. */
+  const wired = (view: unknown = VIEW) => {
+    const answer = editingBridge();
+    return (url: URL, request: Sent) => {
+      if (url.pathname === `/api/v1/configs/${FILE}`) return json(view);
+      if (url.pathname === "/api/v1/configs/resolve") return json({ ...(view as object), conflict: false });
+      return url.pathname === "/api/v1/catalog/components" ? json([
+        catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }]),
+        catalogEntry("adam", "resource", "project", [{ name: "schedule", kind: "resource" }]),
+        catalogEntry("vit", "resource", "project"),
+      ]) : answer(url, request);
+    };
+  };
+  const wireSchedule = async () => {
+    await canvasNode("optimizer");
+    fireEvent.click(await screen.findByLabelText("Pin optimizer.schedule"));
+    const pin = await screen.findByRole("dialog", { name: "optimizer needs schedule" });
+    const row = within(pin).getAllByRole("row").find((item) => item.textContent?.startsWith("model"))!;
+    fireEvent.click(within(row).getByRole("button", { name: "This component only" }));
+  };
+  const WIRE = { path: "optimizer.dependency_bindings.schedule", value: { text: "model", tag: "str" } };
+
+  test("read-only until its shared file is edited, which says whom it reaches", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, bridge());
+    fireEvent.click(await canvasNode("optimizer"));
+    const dialog = await screen.findByRole("dialog");
+    expect(lr(dialog).matches(":disabled")).toBe(true);
+    expect(within(dialog).getByText(/used by 2 sessions/)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit the shared file" }));
+    expect(lr(dialog).matches(":disabled")).toBe(false);
+    expect(within(dialog).getByText("configs/large.yaml")).toBeTruthy();
+    fireEvent.change(lr(dialog), { target: { value: "1e-3" } });
+    await waitFor(() => expect(planned(sent)).toEqual([{ override: LR, scope: "shared" }]));
+  }, 15_000);
+
+  test("copied and changed in one save; the copy undone, its changes go too", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, bridge());
+    fireEvent.click(await canvasNode("optimizer"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy to this session" }));
+    expect(lr(dialog).matches(":disabled")).toBe(false);
+    fireEvent.change(lr(dialog), { target: { value: "1e-3" } });
+    await waitFor(() => expect(planned(sent)).toEqual([
+      { override: LR, scope: "this_session" }, { kind: "stop_taking_component", entry: "optimizer" }]));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "undo" }));
+    expect(lr(dialog).matches(":disabled")).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  }, 15_000);
+
+  test("one the session's file already changes, whole even, is copied or its changes dropped", async () => {
+    // Every value from the session's own file: only the bridge knows a shared file gives it too.
+    const kept = { ...VIEW, session: mapping([["session_config", mapping([["components_package", scalar("project.components", "str")]])],
+      ["optimizer", mapping([["lr", scalar("3e-4", "float")]])], ["train", mapping([])]]),
+      components: COMPONENTS.slice(0, 2), shared: { optimizer: [SHARED] } };
+    const { sent } = renderAt(`/sessions/${FILE}`, wired(kept));
+    expect(await screen.findByText("changed here", {}, { timeout: 4000 })).toBeTruthy();
+    fireEvent.click(await canvasNode("optimizer"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Shared, with changes in this session")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Edit the shared file" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Drop this session's changes" }));
+    await waitFor(() => expect(planned(sent)).toEqual([{ kind: "drop_session_changes", entry: "optimizer" }]));
+    expect(lr(dialog).matches(":disabled")).toBe(true);
+  }, 15_000);
+
+  test("wiring one on the canvas asks where, and does nothing when cancelled", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, wired());
+    await wireSchedule();
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "This changes optimizer, shared" })).getByRole("button", { name: "Cancel" }));
+    await tick();
+    expect(posted(sent, "/api/v1/session-edits/plan")).toHaveLength(0);
+
+    await wireSchedule();
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "This changes optimizer, shared" })).getByRole("button", { name: "Copy to this session" }));
+    await waitFor(() => expect(planned(sent)).toEqual([
+      { override: WIRE, scope: "this_session" }, { kind: "stop_taking_component", entry: "optimizer" }]));
+  }, 20_000);
+
+  test("taken out of the session, its shared file stays as it is though it was being edited", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, bridge());
+    fireEvent.click(await canvasNode("optimizer"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit the shared file" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove from the session" }));
+    await waitFor(() => expect(planned(sent)).toEqual([{ override: { path: "optimizer", remove: true }, scope: "this_session" }]));
+  }, 15_000);
 });

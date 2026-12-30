@@ -16334,6 +16334,16 @@
             "type": "array",
             "title": "Components"
           },
+          "shared": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Shared"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/ErrorProblem"
@@ -16358,6 +16368,7 @@
           "sources",
           "session",
           "components",
+          "shared",
           "problems",
           "launch_problems"
         ],
@@ -17002,6 +17013,26 @@
         ],
         "title": "Draft",
         "description": "A mission file's mapping as it would be saved at `path` (the\nrepository's), previewed for `host` (None: the default one); `jobs` /\n`recipes` select part of it, as `naavik launch --job/--recipe` do;\n`code_from` takes the code as `naavik launch --code-from` does (None:\nas `code_to_run` says)."
+      },
+      "DropSessionChangesView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "drop_session_changes",
+            "title": "Kind"
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "entry"
+        ],
+        "title": "DropSessionChangesView",
+        "description": "Take what the session's own file sets of a shared component out of\nit: the component is as its shared file gives it\n(`session_edit.DropSessionChanges`)."
       },
       "Edit": {
         "properties": {
@@ -19794,26 +19825,6 @@
         ],
         "title": "JobUsageView",
         "description": "One of this user's jobs or job elements queued or running there\n(`actions.hosts.JobUsage`), with the mission, job node and experiment a\nreceipt here records."
-      },
-      "KeepInThisSessionView": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "keep_in_this_session",
-            "title": "Kind"
-          },
-          "entry": {
-            "type": "string",
-            "title": "Entry"
-          }
-        },
-        "type": "object",
-        "required": [
-          "kind",
-          "entry"
-        ],
-        "title": "KeepInThisSessionView",
-        "description": "Write a component's entry into the session's own file as the session\ngets it now (`session_edit.KeepInThisSession`)."
       },
       "KeptResultsView": {
         "properties": {
@@ -26750,6 +26761,16 @@
             "type": "array",
             "title": "Components"
           },
+          "shared": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Shared"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/ErrorProblem"
@@ -26774,6 +26795,7 @@
         "required": [
           "session",
           "components",
+          "shared",
           "problems",
           "launch_problems",
           "conflict"
@@ -28030,13 +28052,13 @@
                   "$ref": "#/components/schemas/ShareComponentView"
                 },
                 {
-                  "$ref": "#/components/schemas/KeepInThisSessionView"
-                },
-                {
                   "$ref": "#/components/schemas/IncludeSharedView"
                 },
                 {
                   "$ref": "#/components/schemas/StopTakingComponentView"
+                },
+                {
+                  "$ref": "#/components/schemas/DropSessionChangesView"
                 },
                 {
                   "$ref": "#/components/schemas/MoveSessionSettingsIntoSessionsView"

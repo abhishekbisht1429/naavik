@@ -390,6 +390,11 @@ function Chips({ node }: { node: CanvasNode }) {
           shared{node.sharedWith ? ` · ${node.sharedWith}` : ""}
         </Badge>
       )}
+      {node.changedHere && !node.checkpointImport && (
+        <Badge size="xs" variant="light" color="orange" title="Shared, with changes in this session's file">
+          changed here
+        </Badge>
+      )}
       {node.group === "own" && node.entry !== undefined && node.kind !== "resource" && (
         <Badge size="xs" variant="light" color="blue">
           this session

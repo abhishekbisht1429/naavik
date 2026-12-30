@@ -395,14 +395,14 @@ def test_a_grouped_components_change_stays_in_its_group(commented, tmp_path):
     assert "checkpointer" not in yaml.safe_load(text)
 
 
-def test_a_change_to_an_included_value_overlays_it_and_leaves_the_include(commented, tmp_path):
+def test_a_change_to_an_included_component_is_refused_and_leaves_the_include(commented, tmp_path):
     model = (tmp_path / "model.yaml").read_text()
-    _, text = saved(commented, tmp_path / "probe.yaml",
-                    {"component": "model", "path": "depth", "value": 6},
-                    {"path": "layers", "value": [4, 5]})
-    written = yaml.safe_load(text)
-    assert written["model"] == {"depth": 6} and written["layers"] == [4, 5]
-    assert (tmp_path / "model.yaml").read_text() == model
+    with pytest.raises(PlanError, match="model comes from .*model.yaml") as caught:
+        save_session_file(start_edit(commented, overrides=[
+            {"component": "model", "path": "depth", "value": 6}, {"path": "layers", "value": [4, 5]}]),
+            tmp_path / "probe.yaml")
+    assert len(caught.value.located) == 2
+    assert not (tmp_path / "probe.yaml").exists() and (tmp_path / "model.yaml").read_text() == model
 
 
 def test_a_keyed_item_and_a_new_component_are_written(commented, tmp_path):
@@ -418,7 +418,7 @@ def test_a_keyed_item_and_a_new_component_are_written(commented, tmp_path):
 
 def test_removing_what_an_include_sets_is_refused_and_nothing_is_written(commented, tmp_path):
     target = tmp_path / "probe.yaml"
-    with pytest.raises(PlanError, match=r"model.depth is set by an included file"):
+    with pytest.raises(PlanError, match="model comes from .*model.yaml"):
         save_session_file(start_edit(commented, overrides=[
             {"component": "model", "path": "depth", "remove": True}]), target)
     assert not target.exists()

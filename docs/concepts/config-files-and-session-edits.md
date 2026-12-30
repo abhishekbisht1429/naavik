@@ -175,21 +175,24 @@ again.
 
 ## The session edit
 
-A session edit (`naavik.config_files.session_edit`) changes one session,
-and only that session's file, unless you ask for more. Each change is an
+A session edit (`naavik.config_files.session_edit`) changes one session.
+**A component a shared file gives is changed in that file, or copied into
+the session and changed there**, never in the session's own file on top of
+it: what a component is set to is then in one place. Each change is an
 override (`{path, value}`, `{path, remove: true}`, or a whole component's
 `{component, remove: true}`) with a **scope**:
 
 | Scope | Where it is written | Whom it changes |
 |---|---|---|
-| `this_session` (the default) | the session's own file | this session only: its file is merged on top of its fragments, so the value always applies |
-| `shared` | the fragment that sets the value now | every session sharing that fragment, and the missions running them |
+| `this_session` (the default) | the session's own file | this session only: its settings, and the components of its own; a shared component only when the edit copies it too (`StopTakingComponent`) |
+| `shared` | the shared file the component comes from, for a value new to it too | every session sharing that file, and the missions running them |
 
 ```python
 from naavik.config_files import session_edit
 
 edit = session_edit.start_session_edit("configs/vit/small.yaml", changes=[
-    session_edit.SessionChange({"path": "optimizer.lr", "value": 5e-4}),             # this session
+    session_edit.StopTakingComponent("optimizer"),                                   # a copy of its own,
+    session_edit.SessionChange({"path": "optimizer.lr", "value": 5e-4}),             # changed here
     session_edit.SessionChange({"path": "data.batch_size", "value": 128}, session_edit.SHARED),
 ])
 plan = session_edit.plan_session_edit(edit, root=".")
@@ -209,16 +212,21 @@ if plan.saveable:
   none: a file changed since makes it write nothing (a conflict).
 - **Refused, with a reason.** An edit that YAML cannot express or that would
   change something you did not ask for is refused, never saved half-right:
-  removing a value a fragment sets, for this session only (includes merge
-  under the file; use `shared`); a shared change of a value that several
-  files set; a value of this session's own that would hide a shared change.
+  a change of a shared component for this session only, without copying it;
+  a shared change of a value that several files set, or that this session's
+  own file sets on top of the shared one.
+- **A session file that already changes a shared component** (written by
+  hand, or by an earlier naavik) loads and launches as ever. To change that
+  component, copy it into the session (`StopTakingComponent`) or drop what
+  the session sets of it (`DropSessionChanges`). A mission's `overrides` and
+  `vary`, and a launch's, change what is launched, not the files: they set
+  any value of any component.
 - Comments and the text of what did not change are kept in every file
   written, as everywhere else naavik writes YAML.
 
 ### Sharing a component: its level
 
-A component's entry can move between three levels without any value
-changing: the session's own file, its campaign's `shared-components/`, and
+A component's entry can move between three levels: the session's own file, its campaign's `shared-components/`, and
 the repository's `shared-components/`. A move is a change of the same edit,
 planned, checked and saved as above (all files or none).
 
@@ -226,10 +234,10 @@ planned, checked and saved as above (all files or none).
 |---|---|
 | `ShareComponent(entry, SHARED_IN_CAMPAIGN)` | a new fragment `<campaign>/shared-components/<entry>.yaml` holding the entry, included by the session; the entry leaves the session's file |
 | `ShareComponent(entry, SHARED_IN_REPOSITORY, fragment="optim/adamw")` | the same, as `shared-components/optim/adamw.yaml` at the repository's root |
-| `KeepInThisSession(entry)` | the entry, as the session gets it, into the session's own file; an included fragment whose every value is in the entry is no longer included, one holding more stays (the session's values on top) |
 | `IncludeShared(file)` | `file` (from the repository's root; one in its campaign's or the repository's `shared-components/`) added to the session's `includes`; no entry moves |
 | `IncludeShared(file, components=("optimizer",))` | the same, as an item taking only those components (`{file, components}`); only they must not clash with the session's |
-| `StopTakingComponent(entry)` | the entry, as the session gets it, into the session's own file; each of the session's `includes` items giving it takes the file's other components only (an item left with none is dropped). Then `ShareComponent` can give it a file of its own: this is how one component leaves a shared file that holds several |
+| `StopTakingComponent(entry)` | the entry, as the session gets it, into the session's own file; each of the session's `includes` items giving it takes the file's other components only (an item left with none is dropped). The edit's other changes of it are then the session's own. `ShareComponent` can give it a file of its own later: this is how one component leaves a shared file that holds several |
+| `DropSessionChanges(entry)` | what the session's own file sets of a shared component leaves it: the component is as its shared file gives it |
 | `MoveSessionSettingsIntoSessions(file)` | the session settings the shared `file` (from the repository's root) has (`session_config`, `role_bindings`, `import_components`, ...: every key that is not a component's), into the own file of every session that gets them from there, each as it gets them now (its own values and comments kept); `file` keeps its components. No session's value changes. Saved on its own |
 
 ```python
@@ -239,21 +247,22 @@ session_edit.save_session_edit(edit, root=".")   # other sessions of the campaig
 ```
 
 Refused, with the reason: an entry set (even in part) by a file the session
-includes (share it where it is set, or keep it in the session first); a
+includes (share it where it is set, or copy it into the session first); a
 fragment that exists (never written over; name another); sharing in the
-campaign for a session outside campaigns; a move and another change of the
-same entry in one edit (save one, then the other); including a file outside
+campaign for a session outside campaigns; sharing an entry and changing
+it in one edit (save one, then the other); including a file outside
 the session's campaign's or the repository's `shared-components/`, one
 included already (whole; more components of a file taken in part can be
 included), a component the file does not list, or one setting a component
 the session sets already; no longer taking an entry the session's own file
 alone sets, or one a whole file gives with more than components (its
 `session_config`, `role_bindings`, ...: move the settings into the sessions
-first, or keep the entry in the session); moving session
+first); moving session
 settings out of a file the session does not get them from, or together with
 other changes. Each
 change has `to_mapping()` / `from_mapping()` (`kind: share_component` /
-`keep_in_this_session` / `include_shared` / `stop_taking_component` /
+`include_shared` / `stop_taking_component` /
+`drop_session_changes` /
 `move_session_settings_into_sessions`), as a
 client sends it. An edit
 about to include files resolves with them (`ConfigEdit(..., includes=)`),
@@ -364,12 +373,14 @@ of several kinds (text or a list of texts, yes/no or settings, a number or
 settings) has a switch between them and the field of the kind it is; switched,
 what it held is kept where it fits (`a` becomes `[a]`). A component declaring no
 fields (no `config_schema`) takes any key, or its whole entry as YAML. A
-value of a shared component asks whether the change is for this session only
-(the default) or for every session sharing it. A component of this session's
-own file can be **Shared in campaign** or **Shared across campaigns**, a shared
-one **Kept in this session** or **Taken out of the shared file** (written into
-this session's file, the shared file's other components still taken; then it
-can be shared on its own) (see [Sharing a component](#sharing-a-component-its-level)); each is a
+shared component is read-only until you choose: **Edit the shared file** (a
+change reaches every session using it, which are named) or **Copy to this
+session** (the whole component, written into this session's file, the shared
+file's other components still taken; then it can be shared on its own). Wiring
+one of its pins asks the same. One this session's file already changes is
+marked **changed here**, and is copied, or its changes dropped (**Drop this
+session's changes**). A component of this session's own file can be **Shared
+in campaign** or **Shared across campaigns** (see [Sharing a component](#sharing-a-component-its-level)); each is a
 change of the edit like any other. **Session settings** offers the
 `session_config` fields not written yet: those with a default, and how long
 it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in.

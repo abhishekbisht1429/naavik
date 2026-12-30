@@ -13,6 +13,8 @@ export type Scalar = Model<"ScalarNode">;
 export type Override = Model<"Override-Input">;
 export type Problem = Model<"ErrorProblem">;
 export type SessionComponent = Model<"SessionComponentView">;
+/** The shared files giving each component of a session that has some, by its instance, as the bridge read them. */
+export type SharedIn = Model<"ConfigView">["shared"];
 export type Tag = Model<"ScalarValue">["tag"];
 
 /** A place in the session: mapping keys and list positions. */
