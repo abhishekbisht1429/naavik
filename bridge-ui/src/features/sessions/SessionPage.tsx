@@ -37,6 +37,7 @@ import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoS
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
 import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS, undrawnId, undrawnImports } from "./canvas";
+import { ImportedConfig } from "./ImportedConfig";
 import { ImportLabel } from "./ImportLabel";
 import { importInsertion, importNamed, importRemoval, importWiresOf, isLabelled } from "./imports";
 import { ComponentFiles } from "./ComponentFiles";
@@ -258,7 +259,9 @@ function ComponentDialog({
               <ImportLabel label={String(checkpoint.path[1])} checkpoint={checkpoint.checkpoint ?? ""} query={catalogQuery(current.session)}
                 catalog={registered} onName={onNameImport} />
             )}
-            {!checkpoint.problem && !checkpoint.at_launch && !node.importedWith && <Text size="sm">Restored settings come from the checkpoint.</Text>}
+            {node.importedConfig !== undefined && (
+              <ImportedConfig config={node.importedConfig} schema={node.component ? catalog.schemaOf(node.component) : undefined} />
+            )}
             {recordedPins.length > 0 && (
               <List size="sm" aria-label="Recorded dependencies">
                 {recordedPins.map((pin) => <List.Item key={pin.name}>{pin.name} → {pin.filler}</List.Item>)}

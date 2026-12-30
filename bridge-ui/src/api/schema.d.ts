@@ -5386,6 +5386,10 @@ export interface components {
             default_config: {
                 [key: string]: unknown;
             } | null;
+            /** Imported Config */
+            imported_config: {
+                [key: string]: unknown;
+            } | null;
             /** Unplaced */
             unplaced: string | null;
         };

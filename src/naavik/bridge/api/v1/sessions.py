@@ -151,6 +151,9 @@ class ExecutionNodeView(FromDomain):
     #: A default instance the session does not write: the values it gets
     #: (writing its entry replaces them); None for anything else.
     default_config: dict[str, Any] | None = None
+    #: An imported component: the config its checkpoint rebuilds it with, as
+    #: recorded (what it does not set has its default); None: not readable.
+    imported_config: dict[str, Any] | None = None
     #: Why nothing orders this step (an edit's graph runs it first).
     unplaced: str | None = None
 

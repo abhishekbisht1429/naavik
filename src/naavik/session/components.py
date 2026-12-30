@@ -1,3 +1,4 @@
+import math
 import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -150,7 +151,9 @@ class PlanningGaps:
     why}: a dependency on an instance such an import would bring, so whether
     it is filled is only known when the session is built (left out);
     `at_launch`, the same for an import whose checkpoint a launch gives or
-    finds, where nothing is wrong."""
+    finds, where nothing is wrong. `imported_configs`, each imported
+    instance -> the config its checkpoint rebuilds it with, when its session
+    record can be read."""
 
     def __init__(self) -> None:
         self.unfilled: dict[str, dict[str, str]] = {}
@@ -158,6 +161,7 @@ class PlanningGaps:
         self.bindings: dict[str, list[str]] = {}
         self.problems: list[str] = []
         self.import_previews: list[ImportPreview] = []
+        self.imported_configs: dict[str, dict] = {}
         self.unreadable_imports: dict[str, str] = {}
         self.unavailable: dict[str, dict[str, str]] = {}
         self.at_launch: dict[str, dict[str, str]] = {}
@@ -284,6 +288,39 @@ def _without_unread_keys(component_class, name: str, args: tuple) -> tuple:
     if not args:
         return tuple(args)
     return (drop_unread_keys(component_class, name, args[0]), *args[1:])
+
+
+def _restored_config(component_class, name: str, record: Mapping) -> dict | None:
+    """The config a checkpoint's `record` rebuilds `name` with, to be shown
+    (JSON values: anything else as text); None when it cannot be told. As
+    restoring has it: brought to this version, without the keys dropped."""
+    init_args = record.get("init_args")
+    if init_args is None:
+        return None
+    recorded_version = record.get("state_version")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")         # restoring says what it drops
+            if recorded_version is not None and recorded_version < component_class.state_version:
+                init_args = component_class.migrate_init_args(recorded_version, init_args)
+            args = _without_unread_keys(component_class, name, init_args["args"])
+        config = args[0] if args else init_args["kwargs"].get("config")
+    except Exception:                               # a project's migration: restoring reports it
+        return None
+    if config is None:
+        return {}
+    return _shown_value(config) if isinstance(config, Mapping) else None
+
+
+def _shown_value(value: Any) -> Any:
+    """`value` as JSON has it, for showing: what JSON has no form of as text."""
+    if isinstance(value, Mapping):
+        return {str(key): _shown_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_shown_value(item) for item in value]
+    if value is None or isinstance(value, (bool, int, str)) or (isinstance(value, float) and math.isfinite(value)):
+        return value
+    return str(value)
 
 class SessionComponents:
     def __init__(
@@ -1378,6 +1415,8 @@ class SessionComponents:
         overwritten = []
         for selection in selections:
             overwritten.extend(selection.overwritten_dependencies.values())
+            gaps.imported_configs.update(self._recorded_configs(
+                selection, previewed_checkpoint(selection.spec.checkpoint, root, launch_checkpoints)))
             for name, record in selection.renamed_records(selection.records).items():
                 component = PlannedComponent(name, self._restorable_class(name, record), None).unparsed_instance()
                 _give_prerequisites(component, {
@@ -1386,6 +1425,21 @@ class SessionComponents:
                 })
                 self.components[name] = component
         return [*dict.fromkeys(overwritten), *roots]
+
+    def _recorded_configs(self, selection, path: str) -> dict[str, dict]:
+        """Each instance `selection` brings in -> the config the checkpoint
+        at `path` rebuilds it with; none when its record cannot be read (the
+        manifest alone is enough to plan)."""
+        from naavik.session.checkpoint_format import CheckpointFormatError, read_session_record
+
+        try:
+            stored = read_session_record(path)["components"]
+        except (CheckpointFormatError, OSError):
+            return {}
+        records = selection.renamed_records({name: stored[name] for name in selection.records if name in stored})
+        configs = {name: _restored_config(self._restorable_class(name, record), name, record)
+                   for name, record in records.items()}
+        return {name: config for name, config in configs.items() if config is not None}
 
     def activate_component(
             self,

@@ -447,6 +447,29 @@ def test_a_checkpoint_that_appears_after_the_canvas_was_drawn_is_read_the_next_t
     assert [item["instance"] for item in graph["imported"]] == [f"{name}#teacher"]
 
 
+def test_an_imported_component_is_drawn_with_the_config_its_checkpoint_recorded(api, repository):
+    import json
+
+    import torch
+
+    name = "learned_positional_embedding_2d"
+    recorded = {"component_type": "Resource", "dependencies": {}}
+    (repository / "runs/one").mkdir(parents=True)
+    (repository / "runs/one/manifest.json").write_text(json.dumps({"format_version": 1, "components": {name: recorded}}))
+    config = {"embed_dim": 8, "grid_size": (2, 2), "scale": float("inf")}
+    torch.save({"components": {name: {**recorded, "init_args": {"args": (config,), "kwargs": {}}}}},
+               repository / "runs/one/session.pt")
+    file = repository / "configs/a.yaml"
+    file.write_text(file.read_text() + f"import_components:\n  {name}: {{checkpoint: runs/one}}\n")
+
+    response = api.get("/api/v1/sessions/configs/a.yaml/execution-graph")
+
+    assert response.status_code == 200, response.text
+    configs = {node["name"]: node["imported_config"] for node in response.json()["nodes"]}
+    assert configs.pop(f"{name}#imported") == {"embed_dim": 8, "grid_size": [2, 2], "scale": "inf"}
+    assert set(configs.values()) == {None}
+
+
 def test_a_shared_component_edit_checks_only_the_sessions_taking_that_entry(api, repository):
     file = "configs/common/checkpoints.yaml"
     path = repository / file

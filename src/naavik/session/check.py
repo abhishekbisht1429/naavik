@@ -124,7 +124,8 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     where it goes, unparsed, checked without it; a run length asked is None.
     With `import_root` as well, checkpoint manifests inside that directory
     can supply imported nodes and wiring. Unavailable entries are reported
-    in the preview and component state is never read. An import naming a
+    in the preview and component state is never read; the config each was
+    built with is (`ExecutionNode.imported_config`). An import naming a
     launch's checkpoint (`checkpoint_references`) is read where
     `launch_checkpoints` says it is on this machine: reference ->
     {"path"}, or {"problem"} when it is known not to be had; one it does not
@@ -198,7 +199,8 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
                 unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
                           *(missing_reads or {}).get(node.name, ())),
                 unavailable=tuple(gaps.unavailable.get(node.name, {}).values()),
-                unplaced=(unplaced or {}).get(node.name), default_config=default(node))
+                unplaced=(unplaced or {}).get(node.name), default_config=default(node),
+                imported_config=gaps.imported_configs.get(node.name))
         for node in graph.nodes))
 
 

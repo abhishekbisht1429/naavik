@@ -818,6 +818,31 @@ def test_a_planned_import_says_which_instance_it_names_and_which_only_came_with_
         ("kimp_composite#teacher", preview.entry), ("kimp_block#teacher", preview.entry)}
 
 
+def test_a_planned_import_has_the_config_each_component_was_saved_with(tmp_path):
+    from pathlib import Path
+
+    from naavik.components.execution_graph import ExecutionGraph
+    from naavik.session import plan_execution_graph
+
+    checkpoint, _ = source_run(tmp_path, {"model": "kimp_composite", "block": "kimp_block"},
+                               kimp_composite={"scale": 2.0, "limits": (1, float("inf"))}, kimp_block={"width": 8})
+    config = importing_config(tmp_path, composite_import(checkpoint, instance_name="teacher"),
+                              {"net": "kimp_composite#teacher"}, kimp_consumer={})
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+
+    configs = {node.name: node.imported_config for node in graph.nodes}
+    assert configs["kimp_composite#teacher"] == {"scale": 2.0, "limits": [1, "inf"]}
+    assert configs["kimp_block#teacher"] == {"width": 8}
+    assert configs["kimp_consumer"] is None                             # the session's own: its entry has it
+    assert ExecutionGraph.from_json(graph.as_json()) == graph
+
+    (Path(checkpoint) / "session.pt").unlink()                          # its manifest alone still plans
+    unread = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+    assert {node.name: node.imported_config for node in unread.nodes if node.name.startswith("kimp_")} == {
+        "kimp_composite#teacher": None, "kimp_block#teacher": None, "kimp_consumer": None}
+
+
 # -- checked before it runs (a launch's check, the canvas) ------------------------------------------
 
 

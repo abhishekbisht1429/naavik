@@ -1892,6 +1892,7 @@ test("checkpoint imports carry their entry and unavailable imports have their ow
 describe("what an import brings in with the component it names", () => {
   const entry = "import_components.model";
   const graph = { ...GRAPH, imported: [{ instance: "optimizer", entry }, { instance: "model", entry }],
+    nodes: GRAPH.nodes.map((node) => node.name === "model" ? { ...node, imported_config: { width: 384, layers: [1, 2] } } : node),
     import_previews: [{ entry, path: ["import_components", "model"], checkpoint: "runs/a", problem: null, at_launch: null, instance: "model" }] };
 
   test("only the component imported has the import's entry, and its changes", () => {
@@ -1917,10 +1918,15 @@ describe("what an import brings in with the component it names", () => {
     expect(within(brought).queryByLabelText(/checkpoint$/)).toBeNull();
     expect(within(brought).queryByRole("button", { name: "Remove the import" })).toBeNull();
 
+    expect(within(brought).getByText(/could not be read from the checkpoint/)).toBeTruthy();       // no record of it here
     fireEvent.click(within(brought).getByRole("button", { name: "Open model" }));
     const named = await screen.findByRole("dialog", { name: "model" });
     expect(within(named).getByRole("button", { name: "Remove the import" })).toBeTruthy();
     expect(within(named).queryByLabelText("Imported with")).toBeNull();
+    // What it was saved with is shown, not edited.
+    const saved = within(named).getByLabelText("Config from the checkpoint");
+    expect(within(saved).getAllByRole("row").map((row) => row.textContent)).toEqual(["width384", "layers[1,2]"]);
+    expect(within(saved).queryByRole("textbox")).toBeNull();
     expect((await within(named).findAllByLabelText(/checkpoint$/)).length).toBeGreaterThan(0);
   }, 15_000);
 });

@@ -17558,6 +17558,18 @@
             ],
             "title": "Default Config"
           },
+          "imported_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported Config"
+          },
           "unplaced": {
             "anyOf": [
               {
@@ -17589,6 +17601,7 @@
           "unfilled",
           "unavailable",
           "default_config",
+          "imported_config",
           "unplaced"
         ],
         "title": "ExecutionNodeView",

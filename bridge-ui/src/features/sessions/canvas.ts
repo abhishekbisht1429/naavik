@@ -68,6 +68,8 @@ export interface CanvasNode {
   checkpointImport?: ImportPreview;
   /** Only brought in with that import: the instance the import names, where its checkpoint is chosen (it has no `entry`). */
   importedWith?: string;
+  /** An import that is drawn: the config its checkpoint restores it with (null: not readable here). */
+  importedConfig?: Record<string, unknown> | null;
   /** How many other sessions share that file. */
   sharedWith?: number;
   /** How many of its values the edit changes. */
@@ -268,7 +270,7 @@ export const undrawnImports = (graph: { import_previews?: ImportPreview[] } | un
 type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported"> & {
   import_previews: ImportPreview[];
   nodes: (Pick<ExecutionGraph["nodes"][number], "name" | "component" | "category"> &
-    Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "unplaced" | "tier" | "default_config" | "reads" | "writes">>)[];
+    Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "unplaced" | "tier" | "default_config" | "imported_config" | "reads" | "writes">>)[];
 };
 
 export interface CanvasInput {
@@ -392,6 +394,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       role: roleOf?.get(name),
       pins: pinsOf?.get(name)?.length,
       defaultConfig: node?.default_config ?? undefined,
+      ...(node && checkpointImports.has(name) ? { importedConfig: node.imported_config ?? null } : {}),
       ...placed(name),
       ...(root ? { importedWith: root, entry: undefined, changed: 0 } : {}),
     };

@@ -80,6 +80,9 @@ class ExecutionNode:
     #: A default instance the session does not write (planned): the values
     #: it gets, which writing its entry replaces; None for anything else.
     default_config: dict[str, Any] | None = None
+    #: An imported instance (planned): the config its checkpoint rebuilds it
+    #: with, as recorded; None when that cannot be read, or for anything else.
+    imported_config: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
