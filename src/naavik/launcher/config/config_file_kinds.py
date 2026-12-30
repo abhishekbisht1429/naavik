@@ -27,6 +27,7 @@ from naavik.config_files.graph import (
 )
 from naavik.launcher.config.names import mission_file_from_earlier, project_file_from_earlier
 from naavik.launcher.config.schema import PROJECT_FILE
+from naavik.launcher.config.torch_builds import TORCH_BUILDS
 
 
 def is_mission_mapping(top: Any) -> bool:
@@ -50,6 +51,9 @@ class _Paths:
         packages = top.get("python_packages")
         if isinstance(packages, Mapping):
             self.add(INSTALLS, packages.get("requirements_file"), "python_packages", "requirements_file")
+            builds = packages.get(TORCH_BUILDS)
+            for build, file in (builds.items() if isinstance(builds, Mapping) else ()):
+                self.add(INSTALLS, file, "python_packages", TORCH_BUILDS, str(build))
 
 
 class _MissionFiles:

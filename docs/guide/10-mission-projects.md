@@ -60,13 +60,70 @@ run it yourself:
 |---|---|
 | naavik | With `installed`: the address in `pyproject.toml`, else the commit the naavik running was installed from. A version range becomes that commit; the name is never looked up on an index. With `this_repository` it is left out. |
 | versions | Those pinned before, the first time those installed here, where they fit; `--upgrade` takes the newest. Differences from what is installed are listed. |
-| `--extra`, `--extra-index-url` | Extras of `pyproject.toml`; other package indexes (CUDA builds of torch). Remembered in the file. |
+| `--extra`, `--extra-index-url` | Extras of `pyproject.toml`; other package indexes. Remembered in the file. |
+| `--torch-build` | A file more, for hosts whose GPUs need another build of torch: [next section](#hosts-whose-gpus-need-another-torch-v100). |
 | pip instead of uv | Only for the Python running, on Linux x86_64. For another version, or from a Mac: `pip install uv`. |
 | out of date | The dependencies in `pyproject.toml` (with the file's extras) or `python_version` changed, or (asked at a terminal) another naavik is installed here than it pins, where `pyproject.toml` gives no address of naavik. Other changes do not count. |
 
 A made file starts with a header; one without it was written by hand and is
 never changed nor called out of date. To take a made file over, remove the
 header. The rest of this page makes the file by hand.
+
+## Hosts whose GPUs need another torch (V100)
+
+PyTorch compiles each release several times, once per CUDA version, and a
+build only runs on the GPUs it has kernels for. The default one is a CUDA 13
+build, which starts at Turing (`sm_75`). A V100 (`sm_70`) and older GPUs need
+the build `cu126`:
+
+| Build | GPUs | torch |
+|---|---|---|
+| default (CUDA 13) | Turing (T4, RTX 20) and newer | every release |
+| `cu126` (CUDA 12.6) | Maxwell to Hopper: P100, V100, T4, A100, L40S, H100; not Blackwell | up to 2.14, the last with this build |
+
+Say it once for the host, in `hosts.yaml` (or in the control room, on the
+host's settings):
+
+```yaml
+hosts:
+  v100-cluster:
+    python_environment:
+      conda: {directory: /scratch/me/envs, torch_build: cu126}
+```
+
+and make the project's requirements file for it, once:
+
+```bash
+naavik update-requirements --torch-build cu126     # shows the change, asks, writes; then commit it
+```
+
+This writes `requirements/missions-cu126.txt` beside the default file and names
+it in `naavik-project.yaml`:
+
+```yaml
+python_packages:
+  requirements_file: requirements/missions.txt      # hosts that name no build
+  python_version: "3.12"
+  torch_builds:
+    cu126: requirements/missions-cu126.txt          # hosts with torch_build: cu126
+```
+
+A launch installs the file of its host's build; nothing is installed on the
+host by hand. From then on `naavik update-requirements` refreshes every file,
+with the same versions in each. Where a build's index does not have the default
+file's torch, that file has the newest it does have, and the command says so.
+
+- A launch on a host whose build the project has no file for is refused (at a
+  terminal, it offers to make it), as is a file that pins another build.
+- `uv` is needed once the default torch is newer than the build's last one:
+  pip then takes the newer torch, and the command refuses to write it.
+- A run given a GPU its torch has no kernels for stops at its start, naming
+  both and the build it needs, on a host and here.
+- One host has one build. For a cluster with both V100 and Blackwell
+  partitions, write it as two hosts.
+- For a torch newer than 2.14 on a V100, compile it yourself, and write that
+  file by hand with the wheel's address (`torch @ https://...#sha256=...`).
+- A V100 computes `bf16` in software: use `precision: fp16`.
 
 ## Install uv
 
@@ -295,17 +352,15 @@ else is pinned; the environment build's preflight checks that
 ## CUDA builds of torch
 
 torch's Linux wheels on PyPI include CUDA, so no extra index is needed for
-the default build. For a specific CUDA build, add PyTorch's index (find the
-right `cuXXX` for your torch version on pytorch.org):
+the default build. For another one `naavik update-requirements --torch-build`
+makes the file ([above](#hosts-whose-gpus-need-another-torch-v100)). By hand:
 
 ```bash
-uv pip compile ... \
-    --extra-index-url https://download.pytorch.org/whl/<cuXXX> \
-    --index-strategy unsafe-best-match \
-    --emit-index-url
+uv pip compile ... --torch-backend <cuXXX>
 ```
 
-`--emit-index-url` writes the index into the file, where it is allowed.
+and put `--extra-index-url https://download.pytorch.org/whl/<cuXXX>` at the top
+of the file, for the host to find that torch.
 
 ## Without uv: freezing a tested environment
 

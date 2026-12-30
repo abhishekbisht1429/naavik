@@ -1,5 +1,6 @@
-"""`naavik update-requirements`: the pinned requirements file an environment
-is built from, made from `pyproject.toml`.
+"""`naavik update-requirements`: the pinned requirements files environments
+are built from, made from `pyproject.toml`: the project's default one, and one
+for each torch build its hosts need (`config.torch_builds`).
 
 The dependencies are resolved by uv where it is installed, else by the
 running Python's pip (for this Python and Linux x86_64 only). Nothing is
@@ -44,8 +45,18 @@ from naavik.launcher.config.generated_requirements import (
     read_header,
 )
 from naavik.launcher.config.python_rules import parse_requires_python
-from naavik.launcher.config.requirements import Requirements, RequirementsError, parse_requirements
+from naavik.launcher.config.requirements import RequirementsError, parse_requirements
 from naavik.launcher.config.schema import PROJECT_FILE
+from naavik.launcher.config.torch_builds import (
+    TORCH_BUILDS,
+    build_of_indexes,
+    file_of_build,
+    index_url,
+    name_problem,
+    other_indexes,
+    pins_problem,
+    versions_for,
+)
 from naavik.launcher.errors import HpcError
 
 DEFAULT_FILE = "requirements/missions.txt"
@@ -54,17 +65,18 @@ _OLDEST_PIP = Version("22.2")      # the first with `install --dry-run --report`
 
 @dataclass(frozen=True)
 class RequirementsUpdate:
-    """The change of the requirements file, before it is made."""
+    """The change of the requirements files, before it is made."""
 
-    requirements: SettingsPlan
-    #: The project file's, when its `python_packages` does not name the file yet.
+    #: The project's default file (unless written by hand), then one per torch build.
+    files: tuple[SettingsPlan, ...]
+    #: The project file's, when its `python_packages` does not name them all yet.
     project: SettingsPlan | None
     notes: tuple[str, ...]
 
     @property
     def plans(self) -> tuple[SettingsPlan, ...]:
         """What would be written."""
-        plans = (self.requirements, self.project)
+        plans = (*self.files, self.project)
         return tuple(plan for plan in plans if plan is not None and plan.before != plan.after)
 
 
@@ -84,49 +96,100 @@ def _bytes(path: Path) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
 
 
-def needs_update(root: Path) -> str | None:
+def _named_builds(packages: Mapping) -> dict[str, str]:
+    """Torch build -> its requirements file, as the project file names them."""
+    builds = packages.get(TORCH_BUILDS, {})
+    if not isinstance(builds, Mapping) or any(name_problem(build) or not isinstance(name, str)
+                                              for build, name in builds.items()):
+        raise HpcError(f"{PROJECT_FILE}: python_packages.{TORCH_BUILDS} must be a mapping of torch builds to "
+                       "requirements files, such as {cu126: requirements/missions-cu126.txt}")
+    return dict(builds)
+
+
+def needs_update(root: Path, torch_build: str | None = None) -> str | None:
     """Why the requirements file of the project at `root`, as it is on disk,
-    has to be made or made again; None when it has not."""
+    has to be made or made again; None when it has not. `torch_build`: the
+    file of the hosts that name this one."""
     _, _, _, raw = _read_project(root)
-    name = _packages(raw).get("requirements_file")
+    packages = _packages(raw)
+    name = packages.get("requirements_file") if torch_build is None else _named_builds(packages).get(torch_build)
     if name is None:
-        return f"{PROJECT_FILE} names no python_packages.requirements_file"
+        return (f"{PROJECT_FILE} names no python_packages.requirements_file" if torch_build is None else
+                f"{PROJECT_FILE} names no requirements file for the torch build {torch_build}")
     data = _bytes(_inside(root, name))
     if data is None:
         return f"{name} does not exist"
     pyproject = _bytes(Path(root) / PYPROJECT)
-    reason = out_of_date(data.decode(), pyproject, _packages(raw).get("python_version"))
+    reason = out_of_date(data.decode(), pyproject, packages.get("python_version"))
     if reason is None:
         reason = _another_framework(data.decode(), pyproject)
     return None if reason is None else f"{name} is out of date: {reason}"
 
 
+@dataclass(frozen=True)
+class _File:
+    """A requirements file as it is on disk."""
+
+    name: str
+    path: Path
+    data: bytes | None
+    #: Of a made one (blank when it was changed by hand: it is made again whole).
+    header: Header | None
+
+    @property
+    def text(self) -> str:
+        return "" if self.data is None else self.data.decode()
+
+    @property
+    def by_hand(self) -> bool:
+        return self.data is not None and self.header is None
+
+
+def _read_file(root: Path, name: str) -> _File:
+    path = _inside(root, name)
+    data = _bytes(path)
+    try:
+        header = None if data is None else read_header(data.decode())
+    except RequirementsError:
+        header = Header("", (), (), "", "")
+    return _File(name, path, data, header)
+
+
 def plan_requirements(root: Path, report: Reporter, *, upgrade: bool = False,
                       extras: tuple[str, ...] | None = None,
-                      extra_index_urls: tuple[str, ...] | None = None) -> RequirementsUpdate:
-    """Resolve the project's dependencies. `extras`, `extra_index_urls`: None
-    keeps those the file was made with. Without `upgrade` the pins it has
-    (the first time: the versions installed here) are kept where they can be."""
+                      extra_index_urls: tuple[str, ...] | None = None,
+                      torch_builds: tuple[str, ...] = ()) -> RequirementsUpdate:
+    """Resolve the project's dependencies: into its default requirements
+    file, and into one for each torch build the project names, and each of
+    `torch_builds`. `extras`, `extra_index_urls`: None keeps those the
+    default file was made with. Without `upgrade` the pins it has (the first
+    time: the versions installed here) are kept where they can be; a
+    build's file has the default one's versions where its index has them."""
+    for build in torch_builds:
+        if problem := name_problem(build):
+            raise HpcError(f"--torch-build {problem}")
     path, text, sha256, raw = _read_project(root)
     packages = _packages(raw)
-    name = packages.get("requirements_file") or DEFAULT_FILE
-    target = _inside(root, name)
-    data = _bytes(target)
-    before = "" if data is None else data.decode()
+    default_name = packages.get("requirements_file") or DEFAULT_FILE
+    named = _named_builds(packages)
+    default = _read_file(root, default_name)
+    builds = {build: _read_file(root, named.get(build) or file_of_build(default_name, build))
+              for build in dict.fromkeys((*named, *torch_builds))}
+    for file in (*(builds[build] for build in torch_builds), *(() if builds else (default,))):
+        if file.by_hand:
+            raise HpcError(f"{file.name} was not made by `{COMMAND}`, so it is left as it is "
+                           "(to have it made, move it away first)")
+    notes = [f"{file.name} was not made by `{COMMAND}`, so it is left as it is"
+             for file in (default, *builds.values()) if file.by_hand]
     pyproject = _bytes(Path(root) / PYPROJECT)
-    try:
-        header = None if data is None else read_header(before)
-    except RequirementsError:
-        header = Header("", (), (), "", "")          # made here; made again whole
-    if data is not None and header is None:
-        raise HpcError(f"{name} was not made by `{COMMAND}`, so it is left as it is "
-                       "(to have it made, move it away first)")
-    notes: list[str] = []
     python_version = packages.get("python_version") or _running_version(pyproject)
     if not isinstance(python_version, str):
         raise HpcError(f"{PROJECT_FILE}: python_packages.python_version must be a quoted string")
+    header = next((file.header for file in (default, *builds.values()) if file.header is not None), None)
     extras = extras if extras is not None else header.extras if header else ()
     urls = extra_index_urls if extra_index_urls is not None else header.extra_index_urls if header else ()
+    if default.by_hand:                              # those of a build's file: its own index is not the others'
+        urls = other_indexes(urls)
     for url in urls:
         _refuse_credentials(url)
     framework_from = (raw.get("code") or {}).get("framework_from", "installed")
@@ -135,17 +198,34 @@ def plan_requirements(root: Path, report: Reporter, *, upgrade: bool = False,
         wanted = _with_framework(dependencies, notes) if framework_from == "installed" else dependencies
     except RequirementsError as error:
         raise HpcError(str(error)) from None
-    preferred = {} if upgrade else _pinned(before) if data is not None else _installed()
-    resolver, pins = _resolve(wanted, python_version, urls, preferred, report, notes)
-    made = Header(python_version, tuple(extras), tuple(urls), resolver, dependencies_hash(dependencies))
-    after = "\n".join([*made.lines(), *(f"--extra-index-url {url}" for url in urls), *sorted(pins)]) + "\n"
-    _check(after, name, framework_from, notes)
-    plan = SettingsPlan(str(target), None if data is None else _sha256(data), before, after)
+
+    def made(file: _File, build: str | None, urls: tuple[str, ...], preferred: dict[str, str]) -> SettingsPlan:
+        resolver, pins = _resolve(wanted, python_version, urls, build, preferred, report, notes)
+        head = Header(python_version, tuple(extras), tuple(urls), resolver, dependencies_hash(dependencies))
+        after = "\n".join([*head.lines(), *(f"--extra-index-url {url}" for url in urls), *sorted(pins)]) + "\n"
+        _check(after, file.name, framework_from, build, torch_expected=file is not default)
+        return SettingsPlan(str(file.path), None if file.data is None else _sha256(file.data), file.text, after)
+
+    plans, default_text = [], default.text
+    if not default.by_hand:
+        preferred = {} if upgrade else _pinned(default.text) if default.data is not None else _installed()
+        plans.append(made(default, build_of_indexes(urls), tuple(urls), preferred))
+        default_text = plans[0].after
+        notes += _differences(default_text)
+    for build, file in builds.items():
+        if file.by_hand:
+            continue
+        own = {} if upgrade else _pinned(file.text)
+        plans.append(made(file, build, (index_url(build), *other_indexes(urls)),
+                          {**own, **versions_for(_pinned(default_text), build)}))
+        notes += _torch_chosen(plans[-1].after, file.name, build, default_text)
     missing = [(("python_packages", key), value, False)
-               for key, value in (("requirements_file", name), ("python_version", python_version))
+               for key, value in (("requirements_file", default_name), ("python_version", python_version))
                if key not in packages]
+    missing += [(("python_packages", TORCH_BUILDS, build), file.name, False)
+                for build, file in builds.items() if build not in named]
     project = _planned(path, text, sha256, raw, missing, _check_project) if missing else None
-    return RequirementsUpdate(plan, project, tuple(notes))
+    return RequirementsUpdate(tuple(plans), project, tuple(notes))
 
 
 def _sha256(data: bytes) -> str:
@@ -273,18 +353,21 @@ def _pinned(text: str) -> dict[str, str]:
         return {}
 
 
-def _resolve(wanted, python_version, urls, preferred, report, notes) -> tuple[str, list[str]]:
-    """(the tool, the pinned lines)."""
+def _resolve(wanted, python_version, urls, build, preferred, report, notes) -> tuple[str, list[str]]:
+    """(the tool, the pinned lines), with torch of `build` (None: the default one)."""
     preferred = {name: version for name, version in preferred.items() if name not in NAMES}
+    if build is not None:
+        preferred = versions_for(preferred, build)
+    what = "the dependencies" if build is None else f"the dependencies with the torch build {build}"
     uv = _uv()
     if uv is not None:
-        report.progress("resolving the dependencies with uv")
-        return "uv", _with_uv(uv, wanted, python_version, urls, preferred)
+        report.progress(f"resolving {what} with uv")
+        return "uv", _with_uv(uv, wanted, python_version, urls, build, preferred)
     reason = _why_not_pip(python_version)
     if reason is not None:
         raise HpcError(f"the dependencies cannot be resolved here: uv is not installed (pip install uv), and "
                        f"{reason}")
-    report.progress("resolving the dependencies with pip, as uv is not installed (it may download large packages "
+    report.progress(f"resolving {what} with pip, as uv is not installed (it may download large packages "
                     "to read what they need; nothing is installed)")
     return "pip", _with_pip(wanted, urls, preferred, notes)
 
@@ -312,7 +395,7 @@ def _indexes(urls) -> list[str]:
     return [item for url in urls for item in ("--extra-index-url", url)]
 
 
-def _with_uv(uv, wanted, python_version, urls, preferred) -> list[str]:
+def _with_uv(uv, wanted, python_version, urls, build, preferred) -> list[str]:
     with tempfile.TemporaryDirectory() as folder:
         asked = _write(folder, "asked.in", wanted)
         # The pins an output file holds are kept where they can be.
@@ -320,7 +403,9 @@ def _with_uv(uv, wanted, python_version, urls, preferred) -> list[str]:
         result = _run([uv, "pip", "compile", asked, "--output-file", pins, "--python", sys.executable,
                        "--python-version", python_version, "--python-platform", "linux", "--no-header",
                        "--no-annotate", "--quiet", *_indexes(urls),
-                       *(["--index-strategy", "unsafe-best-match"] if urls else [])], folder)
+                       *(["--index-strategy", "unsafe-best-match"] if urls else []),
+                       # torch from its build's index only: the newest one may be on another.
+                       *(["--torch-backend", build] if build is not None else [])], folder)
         if result.returncode != 0:
             raise _failed("uv", result)
         return [line for line in Path(pins).read_text().splitlines() if line.strip() and not line.startswith("#")]
@@ -383,7 +468,9 @@ def _refuse_credentials(url: str) -> None:
                        "requirements file: leave it out")
 
 
-def _check(text: str, name: str, framework_from: str, notes: list[str]) -> Requirements:
+def _check(text: str, name: str, framework_from: str, build: str | None, *, torch_expected: bool) -> None:
+    """Refuse what a launch would. `torch_expected`: not only a project that
+    happens to list the index of `build`."""
     try:
         requirements = parse_requirements(text, name)
     except RequirementsError as error:
@@ -396,9 +483,25 @@ def _check(text: str, name: str, framework_from: str, notes: list[str]) -> Requi
         raise HpcError(f"the resolved requirements must hold {DESCRIBED} exactly once")
     if framework_from != "installed" and pins:
         raise HpcError(f"code.framework_from is {framework_from}, but a dependency needs {pins[0].name}")
+    if (build is not None and (torch_expected or requirements.pins_named("torch"))
+            and (problem := pins_problem(requirements, build))):
+        raise HpcError(f"{name} would not install the torch build {build}: {problem}. Either {index_url(build)} has "
+                       f"no torch that {PYPROJECT} allows, or pip preferred a newer one from another index "
+                       "(uv does not: pip install uv)")
+
+
+def _differences(text: str) -> list[str]:
+    """What is pinned at another version than is installed here, as a note."""
     here = _installed()
-    differ = [f"{pin.name} {here[pin.name]} -> {pin.version}" for pin in requirements.pins
-              if pin.version is not None and pin.name in here and Version(here[pin.name]) != Version(pin.version)]
-    if differ:
-        notes.append(f"pinned at another version than is installed here: {', '.join(differ)}")
-    return requirements
+    differ = [f"{name} {here[name]} -> {version}" for name, version in _pinned(text).items()
+              if name in here and Version(here[name]) != Version(version)]
+    return [f"pinned at another version than is installed here: {', '.join(differ)}"] if differ else []
+
+
+def _torch_chosen(text: str, name: str, build: str, default_text: str) -> list[str]:
+    """Which torch a build's file has, where its index does not have the default file's version."""
+    torch, default = _pinned(text).get("torch"), _pinned(default_text).get("torch")
+    if torch is None or default is None or Version(torch).public == Version(default).public:
+        return []
+    return [f"{name} pins torch {torch}, and the project's default file torch {default}: the hosts "
+            f"of the build {build} run another version"]

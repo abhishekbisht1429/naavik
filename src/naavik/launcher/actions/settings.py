@@ -42,6 +42,7 @@ from naavik.launcher.config.schema import (
     parse_project,
 )
 from naavik.launcher.config.editable import ByHand, ByHandValues, Safe
+from naavik.launcher.config.torch_builds import TORCH_BUILD
 from naavik.launcher.errors import HpcError, Location, NotFound, PlanError, Problem, ProblemKind, Problems
 from naavik.launcher.names import check_name
 
@@ -54,8 +55,8 @@ _COMPUTE_NODE = {"compute_node": DEFAULT_SETUP_RESOURCES}
 #: The Python environments changed here, each kind with the keys it may have: a path that is one, or one
 #: naavik builds (a venv with uv's Python; conda) in a directory of its own (each build is a subdirectory it
 #: names). Other forms (interpreters named on the host, commands before a build, conda run) are by hand.
-_ENVIRONMENT_FORMS = {"existing": {"path"}, "venv": {"directory", "base_python", "build_on"},
-                      "conda": {"directory", "conda_executable", "build_on"}}
+_ENVIRONMENT_FORMS = {"existing": {"path"}, "venv": {"directory", "base_python", "build_on", TORCH_BUILD},
+                      "conda": {"directory", "conda_executable", "build_on", TORCH_BUILD}}
 
 
 def _environment_by_hand(value: Any) -> bool:

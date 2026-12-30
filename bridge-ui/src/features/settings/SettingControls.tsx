@@ -154,6 +154,11 @@ function PythonEnvironment({ entry, text, problem, onText }: Props) {
           <TextInput size="sm" label="Conda executable" placeholder="conda on the host's PATH" value={draft.condaExecutable}
             onChange={(event) => update({ ...draft, condaExecutable: event.currentTarget.value })} />
         )}
+        {draft.kind !== "existing" && (
+          <TextInput size="sm" label="Torch build" placeholder="the project's default" value={draft.torchBuild}
+            description="Only for GPUs the default torch does not run on: cu126 for a V100. The project needs a requirements file for it."
+            onChange={(event) => update({ ...draft, torchBuild: event.currentTarget.value })} />
+        )}
         {problem && <Input.Error>{problem}</Input.Error>}
         <Text size="xs" c="dimmed">
           Missions already launched keep the environment they were launched with; the next launch uses this one.
