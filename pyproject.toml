@@ -20,7 +20,10 @@ dependencies = [
     "matplotlib>=3.10.9",
     "numpy>=2.4.4",
     "omegaconf>=2.3.0,<3",
-    "torch==2.13.0",
+    # A range, as hosts may need different builds of torch, and one ends before
+    # the others: CUDA 12.6, the last for GPUs older than Turing (V100), has no
+    # torch after 2.14. Both ends are tested; torchvision's range goes with it.
+    "torch>=2.13.0,<2.15",
     "pyyaml",
     "OmegaConf",
     "pytest",
@@ -45,7 +48,7 @@ navik = "naavik.cli:main"
 # Image datasets (naavik.components.builtin.datasets); scipy
 # reads the Flowers102 and Stanford Cars annotations.
 vision = [
-    "torchvision==0.28.0",
+    "torchvision>=0.28.0,<0.30",
     "scipy",
 ]
 # The `tensorboard` resource and `tensorboard_summaries` (writing TensorBoard

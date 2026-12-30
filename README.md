@@ -62,7 +62,7 @@ See [Missions, launches, experiments, sessions, and runs](docs/concepts/missions
 The package currently declares:
 
 - Python 3.12 or newer
-- PyTorch 2.13.0 (pinned)
+- PyTorch 2.13 or 2.14
 - NumPy 2.4.4 or newer
 - OmegaConf 2.3 or newer
 - Matplotlib 3.10.9 or newer
