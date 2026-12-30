@@ -101,6 +101,17 @@ def test_a_saved_session_with_a_missing_key_writer_still_has_an_editable_graph(a
     assert any("'loss'" in problem for problem in backward["unfilled"])
 
 
+def test_a_saved_session_two_of_whose_steps_write_one_key_opens_to_be_fixed(api, repository):
+    (repository / "configs" / "odd.yaml").write_text("load_batch#a: {}\nload_batch#b: {}\n" + SETTINGS)
+
+    response = api.get("/api/v1/sessions/configs/odd.yaml/execution-graph")
+
+    assert response.status_code == 200, response.text
+    refused = {node["name"]: node["refused"] for node in response.json()["nodes"] if node["refused"]}
+    assert set(refused) == {"load_batch#a", "load_batch#b"}
+    assert all("is written by both" in why for found in refused.values() for why in found)
+
+
 def test_the_execution_graph_of_an_edit_not_saved_is_planned_from_it(api, repository):
     started = edit(api)
     body = {"base_file": "configs/a.yaml", "sources": started["sources"],

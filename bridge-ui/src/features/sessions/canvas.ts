@@ -978,10 +978,11 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
 
 /** What is wrong with each component of an edit, by instance: what its
  * node in `nodes` says (its values refused or it is not configured, the
- * dependencies nothing fills, a step nothing orders), and a problem of the
+ * dependencies nothing fills, a step nothing orders, whatever else the
+ * session would refuse it for), and a problem of the
  * edit located inside its entry. */
 export function componentProblems(components: SessionComponent[],
-  nodes: { name: string; config_problem?: string | null; unfilled?: string[]; unplaced?: string | null }[],
+  nodes: { name: string; config_problem?: string | null; unfilled?: string[]; unplaced?: string | null; refused?: string[] }[],
   problems: Problem[]): Map<string, string[]> {
   const found = new Map<string, string[]>();
   const add = (instance: string, problem: string) => found.set(instance, [...(found.get(instance) ?? []), problem]);
@@ -989,6 +990,7 @@ export function componentProblems(components: SessionComponent[],
     if (node.config_problem) add(node.name, node.config_problem);
     for (const unfilled of node.unfilled ?? []) add(node.name, unfilled);
     if (node.unplaced) add(node.name, node.unplaced);
+    for (const refused of node.refused ?? []) add(node.name, refused);
   }
   for (const problem of problems) {
     const at = problem.location?.path ? componentAt(components, problem.location.path as Path) : null;

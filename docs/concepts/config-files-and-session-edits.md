@@ -406,11 +406,15 @@ apply yet, a value still to be filled in, say):
 - Whatever is wrong with it, a component is drawn where it belongs. One
   with something still to fix (a value it requires still to be filled in, a
   value that does not read, a dependency nothing fills or one not configured
-  yet, a binding to no registered component, a step nothing orders) is
-  drawn **red**, *needs fixing* saying what; what is no one component's
-  (`session_config`, a session-wide binding, a name nothing is registered
-  under) makes the session settings red. Only what no change could ever
-  make right is refused (a hook bound to a resource's role, say).
+  yet, a binding to no registered component, a step nothing orders), or that
+  the session would refuse for any other reason (a key two components write,
+  on both; a cycle, on each in it; a dependency several instances could fill;
+  a `call_every` that cannot be) is drawn **red**, *needs fixing* saying what;
+  what is no one component's (`session_config`, a session-wide binding, a name
+  nothing is registered under, an entry that does not read) makes the session
+  settings red. A component that reads a key two write has a line from each.
+  Only a declared role bound to a component of another category (a hook to a
+  resource's role), and project code that cannot be imported, are refused.
 - One icon at the canvas's top right, beside **Legend**, says how the session
   stands: a green tick when nothing is wrong, a warning sign when there are
   only warnings (a checkpoint import whose checkpoint is not there yet), an

@@ -118,7 +118,10 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     without a config (with an empty one): its node's `config_problem` says
     why; a dependency no registered component fills is left out, its
     consumer's node's `unfilled` saying why; a step nothing orders runs
-    first, its node's `unplaced` saying so (everything else still raises).
+    first, its node's `unplaced` saying so; whatever else the session would
+    refuse (a key two components write, a cycle, a cadence) is on the nodes
+    it is about (`refused`), or in the graph's `problems` when it is no
+    component's. Only project code that cannot be imported still raises.
     A value left to the launch (`ask_at_launch`) is not known yet, so is no
     problem, as `check_session_config` has it: its component is planned
     where it goes, unparsed, checked without it; a run length asked is None.
@@ -133,6 +136,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     problem (`ImportPreview.at_launch`)."""
     from naavik.components import Hook, Resource, Step, describe_execution_graph
     from naavik.components.config_schema import component_config_problems
+    from naavik.components.graph import GraphGaps
 
     from naavik.session.components import PlanningGaps
 
@@ -146,8 +150,6 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
             raise
         gaps.problems.append(f"session_config: {error}")
         kind, session_class, settings = _settings_as_written(config, session_type)
-    unplaced: dict[str, str] | None = {} if keep_invalid_components else None
-    missing_reads: dict[str, list[str]] | None = {} if keep_invalid_components else None
     components, plan, defaults = _plan(config, kind, session_class, settings, gaps, import_root, launch_checkpoints)
     instances = list(components.components.values())
     refused = dict(gaps.unconfigured) if gaps else {}
@@ -165,6 +167,9 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
                 raise
             instances.append(planned.unparsed_instance())
             refused.setdefault(planned.name, str(error))
+    # Left out of the plan: what nothing fills, and what an unreadable import would.
+    found = GraphGaps(unfilled={(name, asked) for left in (gaps.unfilled, gaps.unavailable, gaps.at_launch)
+                                for name, asked_names in left.items() for asked in asked_names}) if gaps else None
     graph = describe_execution_graph(
         resources=[item for item in instances if isinstance(item, Resource)],
         hooks=[item for item in instances if isinstance(item, Hook)],
@@ -174,11 +179,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         session_type=kind,
         imported=components.imported,
         planned=True,
-        # Left out of the plan: what nothing fills, and what an unreadable import would.
-        unfilled={(name, asked) for left in ((gaps.unfilled, gaps.unavailable, gaps.at_launch) if gaps else ())
-                  for name, asked_names in left.items() for asked in asked_names},
-        unplaced_steps=unplaced,
-        missing_reads=missing_reads,
+        gaps=found,
     )
     def default(node):
         return None if node.name not in defaults else dict(defaults[node.name])
@@ -197,9 +198,10 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         replace(node, config_problem=refused.get(node.name),
                 keys_unknown=keys_unknown(node),
                 unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
-                          *(missing_reads or {}).get(node.name, ())),
+                          *found.missing_reads.get(node.name, ())),
+                refused=(*gaps.refused.get(node.name, ()), *found.refused.get(node.name, ())),
                 unavailable=tuple(gaps.unavailable.get(node.name, {}).values()),
-                unplaced=(unplaced or {}).get(node.name), default_config=default(node),
+                unplaced=found.unplaced.get(node.name), default_config=default(node),
                 imported_config=gaps.imported_configs.get(node.name))
         for node in graph.nodes))
 
@@ -282,13 +284,47 @@ def _settings_as_written(config: Mapping, session_type: str | None):
         "max_iterations": count("max_iterations"), "epochs": count("epochs")}
 
 
-def _without_unregistered_targets(view, kind: str, gaps):
-    """`view` without the bindings to no registered component, each noted in
-    `gaps` (a consumer's own on it; a session-wide one as the session's)."""
+def _readable_view(body: Mapping, kind: str, gaps):
+    """`body` read (`read_session_config`), each entry of it that cannot be
+    left out and noted in `gaps`: a component whose value is no mapping, one
+    listed twice or under another kind's group, bindings that are none."""
+    from naavik.components.config import COMPONENT_GROUPS
+    from naavik.session.components import read_session_config
+
+    try:
+        return read_session_config(body, session_type=kind)
+    except (TypeError, ValueError):
+        pass
+    kept: dict = {}
+
+    def add(entry: Mapping) -> None:
+        try:
+            read_session_config({**kept, **entry}, session_type=kind)
+        except (TypeError, ValueError) as error:
+            gaps.problems.append(str(error))
+        else:
+            kept.update(entry)
+
+    for key, value in body.items():
+        if key in COMPONENT_GROUPS and isinstance(value, Mapping):
+            for name, component in value.items():
+                add({key: {**kept.get(key, {}), name: component}})
+        else:
+            add({key: value})
+    return read_session_config(kept, session_type=kind)
+
+
+def _without_refused_bindings(view, kind: str, gaps):
+    """`view` without the bindings that cannot be (to no registered
+    component, say, or of a role configured as a component), each noted in
+    `gaps` (a consumer's own on it; a session-wide one as the session's).
+    One of a declared role to a component of another category still raises:
+    no config makes that right."""
     from naavik.components.naming import implementation_of
-    from naavik.components.registry import component_registry
+    from naavik.components.registry import RoleBindings, component_registry, declared_roles
 
     registry = component_registry(kind)
+    declared = declared_roles(kind)
 
     def unregistered(target) -> bool:
         if not isinstance(target, str) or not target:
@@ -298,23 +334,40 @@ def _without_unregistered_targets(view, kind: str, gaps):
         except (TypeError, ValueError):
             return False
 
-    roles = {}
+    def refusal(roles, wiring) -> str | None:
+        try:
+            RoleBindings(roles, dependency_bindings=wiring, session_type=kind).validate_config(view.components)
+        except (TypeError, ValueError) as error:
+            return str(error)
+        return None
+
+    roles: dict = {}
     for role, target in view.role_bindings.items():
         if unregistered(target):
             gaps.problems.append(f"role_bindings.{role}: '{target}' is not a registered component")
+        elif why := refusal({**roles, role: target}, {}):
+            if (role in declared and isinstance(target, str) and target
+                    and not issubclass(registry[implementation_of(target)], declared[role].category)):
+                raise ValueError(why)
+            gaps.problems.append(f"role_bindings.{role}: {why}")
         else:
             roles[role] = target
     wiring = {}
     for consumer, bindings in view.dependency_bindings.items():
         wiring[consumer] = {}
-        for dependency, target in (bindings.items() if isinstance(bindings, Mapping) else ()):
+        if why := refusal({}, {consumer: {}}):
+            del wiring[consumer]        # no component of that name: its own entry says so, when it has one
+            if consumer not in view.components:
+                gaps.problems.append(why)
+            continue
+        for dependency, target in bindings.items():
             if unregistered(target):
                 gaps.bindings.setdefault(consumer, []).append(
                     f"dependency_bindings.{dependency}: '{target}' is not a registered component")
+            elif why := refusal({}, {consumer: {dependency: target}}):
+                gaps.bindings.setdefault(consumer, []).append(f"dependency_bindings.{dependency}: {why}")
             else:
                 wiring[consumer][dependency] = target
-        if not isinstance(bindings, Mapping):
-            wiring[consumer] = bindings
     return replace(view, role_bindings=roles, dependency_bindings=wiring)
 
 
@@ -330,9 +383,10 @@ def _plan(config: Mapping, kind: str, session_class, settings, gaps=None, import
         import_all_modules(package)
     body = {key: value for key, value in config.items()
             if key not in ("session_type", "session_kwargs")}
-    view = read_session_config(body, session_type=kind)
-    if gaps is not None:
-        view = _without_unregistered_targets(view, kind, gaps)
+    if gaps is None:
+        view = read_session_config(body, session_type=kind)
+    else:
+        view = _without_refused_bindings(_readable_view(body, kind, gaps), kind, gaps)
     components = SessionComponents(role_bindings=view.role_bindings,
                                    dependency_bindings=view.dependency_bindings,
                                    session_type=kind)
@@ -361,6 +415,7 @@ def _gaps_found(gaps, result: ConfigCheck) -> None:
             result.problems.append(preview.problem)
     result.problems += [f"{name}: {why}" for name, why in gaps.unconfigured.items()]
     result.problems += [f"{consumer}: {why}" for consumer, found in gaps.bindings.items() for why in found]
+    result.problems += list(dict.fromkeys(why for found in gaps.refused.values() for why in found))
     result.problems += [f"{consumer}: {why}" for consumer, asked in gaps.unfilled.items() for why in asked.values()]
     result.notes += [f"not checked: {consumer}: {why}"
                      for left in (gaps.unavailable, gaps.at_launch)

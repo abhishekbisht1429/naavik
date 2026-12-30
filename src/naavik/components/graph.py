@@ -1,9 +1,11 @@
 from collections import deque
 from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from naavik.components.base import (
     Component,
+    ComponentDependencyError,
     Hook,
     HookTier,
     IterationHook,
@@ -21,6 +23,7 @@ from naavik.components.edges import (
     is_valid_cadence,
     iteration_cadence,
     resolve_component_name,
+    takes_part_in_iterations,
 )
 from naavik.components.execution_graph import (
     ConsumerBinding,
@@ -38,6 +41,37 @@ from naavik.components.naming import implementation_of
 
 if TYPE_CHECKING:
     from naavik.components.registry import RoleDeclaration
+
+
+#: What a declaration, a binding or a config value that cannot work raises.
+REFUSALS = (RuntimeError, TypeError, ValueError)
+
+
+@dataclass
+class GraphGaps:
+    """What a graph planned to be fixed cannot run with, noted here instead
+    of raised, the rest placed around it: given to the sort and the graph,
+    nothing of a session's own components stops either. `unfilled`: the
+    (instance, dependency asked) pairs left out of the plan already. By
+    instance name: `unplaced`, a step nothing orders (it runs first) -> why;
+    `missing_reads`, a reader -> why each key nothing writes is missing;
+    `refused`, a component -> every other reason the session would refuse it
+    (a key two write is said on both; a cycle on each in it)."""
+
+    unfilled: Collection[tuple[str, str]] = frozenset()
+    unplaced: dict[str, str] = field(default_factory=dict)
+    missing_reads: dict[str, list[str]] = field(default_factory=dict)
+    refused: dict[str, list[str]] = field(default_factory=dict)
+
+
+def _refuse(gaps: GraphGaps | None, error: Exception, *components) -> None:
+    """Raise `error`, or note it on each of `components` (`gaps`)."""
+    if gaps is None:
+        raise error
+    for component in components:
+        reasons = gaps.refused.setdefault(component.name, [])
+        if str(error) not in reasons:
+            reasons.append(str(error))
 
 
 def _resolve_to_node(binding_resolver, nodes_by_name, consumer, name):
@@ -132,15 +166,11 @@ def topological_sort_components(
         roles: "Mapping[str, RoleDeclaration] | None" = None,
         session_type: str | None = None,
         planned: bool = False,
-        unfilled: Collection[tuple[str, str]] = frozenset(),
-        unplaced_steps: dict[str, str] | None = None,
-        missing_reads: dict[str, list[str]] | None = None,
+        gaps: GraphGaps | None = None,
 ) -> dict[str, int]:
     """Each component's place in the run (component id -> index).
-    `unfilled`: (instance, dependency asked) pairs a plan kept going past,
-    nothing filling them (`PlanningGaps.unfilled`): left out, not refused.
-    `unplaced_steps` given: a step nothing orders runs first, noted there
-    (name -> why) instead of refused.
+    `gaps` given: what would be refused is noted there instead, and every
+    component is placed (`GraphGaps`).
 
     `planned`: the components are planned, not built
     (`PlannedComponent.unconstructed_instance`): what a constructor would
@@ -183,134 +213,151 @@ def topological_sort_components(
 
     # Keys are what the session's instances declare; the registry-wide sort
     # has no instances, and unrelated classes may well share key names.
-    unknown = unknown_context_keys(selected_components) if planned else {}
-    context_keys = context_keys_of(
-        [component for component in selected_components if component.name not in unknown]
+    unknown = unknown_context_keys(selected_components, gaps) if planned else {}
+    context_keys = _checked_keys(
+        [component for component in selected_components if component.name not in unknown], gaps,
     ) if session_scoped else {}
-    writers = _checked_writers(nodes_by_name, context_keys)
+    writers = _checked_writers(nodes_by_name, context_keys, gaps)
 
+    def order_edge(component, edge, writes, wrapped_targets) -> None:
+        """Check one edge and order its two ends; raises what refuses it."""
+        if edge.kind is EdgeKind.READS:
+            _add_read_edge(
+                component, edge, writes, writers, nodes_by_name,
+                prerequisites_graph, edge_reasons, planned=planned, unknown=unknown,
+                gaps=gaps,
+            )
+            return
+
+        if session_scoped and edge.kind is EdgeKind.REQUIRES:
+            undeclared = undeclared_role_message(
+                category=edge.expected_type, name=edge.asked, roles=roles,
+                session_type=session_type, consumer=component,
+            )
+            if undeclared is not None:
+                raise RuntimeError(undeclared)
+
+        resolved_name, node = _resolve_to_node(
+            binding_resolver, nodes_by_name, component, edge.asked,
+        )
+        # A name may identify an instance; the class it is an instance
+        # of is what the registry holds.
+        registered_class = registry.get(implementation_of(resolved_name))
+
+        if edge.kind is EdgeKind.COMPANION:
+            # Companions add no ordering edge; they are checked here
+            # because this is where every way a session comes to hold
+            # its components -- activation, hand registration, restore --
+            # converges.
+            _check_companion(
+                component, edge.asked, resolved_name, node,
+                registered_class, session_scoped, session_type,
+                active_names, explain_missing_component, with_explanation,
+            )
+            return
+
+        is_wrap = edge.kind is EdgeKind.WRAPS
+        required_type = edge.expected_type
+        if (
+                registered_class is None
+                or not issubclass(registered_class, required_type)
+        ):
+            described = (
+                missing_dependency_message(
+                    category=required_type,
+                    name=edge.asked,
+                    resolved_name=resolved_name,
+                    roles=roles,
+                    consumer=component,
+                )
+                if registered_class is None else None
+            )
+            if described is not None:
+                raise RuntimeError(described)
+            raise RuntimeError(with_explanation(
+                (
+                    f"invalid wraps target! Hook '{edge.asked}' resolves "
+                    f"to '{resolved_name}', which is not registered as a "
+                    "Hook."
+                    if is_wrap else
+                    f"unmet dependency! {required_type.__name__} "
+                    f"'{edge.asked}' resolves to '{resolved_name}', which "
+                    f"is not registered as a {required_type.__name__}."
+                ),
+                explain_missing_component(
+                    edge.asked,
+                    resolved_name,
+                    expected_type=required_type,
+                    session_type=session_type,
+                    consumer=component,
+                ),
+            ))
+
+        target_id = node.id if node is not None else registered_class.id
+        if is_wrap:
+            if target_id == component.id:
+                raise RuntimeError(
+                    f"Hook '{component.name}' cannot wrap itself"
+                )
+            if target_id in wrapped_targets:
+                raise RuntimeError(
+                    f"Hook '{component.name}' wraps Hook '{resolved_name}' "
+                    "more than once after component binding resolution"
+                )
+            wrapped_targets.add(target_id)
+
+        if session_scoped and node is None:
+            raise RuntimeError(with_explanation(
+                (
+                    f"invalid wraps target! Hook '{edge.asked}' resolves "
+                    f"to '{resolved_name}', which is not configured in "
+                    "this session."
+                    if is_wrap else
+                    f"unmet dependency! {required_type.__name__} "
+                    f"'{edge.asked}' resolves to '{resolved_name}', which "
+                    "is not configured in this session."
+                ),
+                explain_missing_component(
+                    edge.asked,
+                    resolved_name,
+                    expected_type=required_type,
+                    session_type=session_type,
+                    consumer=component,
+                    active_names=active_names,
+                ),
+            ))
+
+        if is_wrap:
+            _validate_wrapping_lifecycle(
+                component,
+                node if node is not None else registered_class,
+                session_scoped=session_scoped,
+            )
+        _add_execution_edge(
+            component.id, target_id, edge,
+            prerequisites_graph, edge_reasons,
+        )
+
+    # Orders a refused edge still says (a plan going past it): kept where they close no cycle.
+    wanted: list[tuple[str, str, str]] = []
     for component in selected_components:
         reads, writes = context_keys.get(component.name, ((), ()))
         wrapped_targets: set[str] = set()
         for edge in declared_edges(component, reads):
-            if (component.name, edge.asked) in unfilled:
+            if gaps is not None and (component.name, edge.asked) in gaps.unfilled:
                 continue
-            if edge.kind is EdgeKind.READS:
-                _add_read_edge(
-                    component, edge, writes, writers, nodes_by_name,
-                    prerequisites_graph, edge_reasons, planned=planned, unknown=unknown,
-                    missing_reads=missing_reads,
-                )
-                continue
-
-            if session_scoped and edge.kind is EdgeKind.REQUIRES:
-                undeclared = undeclared_role_message(
-                    category=edge.expected_type, name=edge.asked, roles=roles,
-                    session_type=session_type, consumer=component,
-                )
-                if undeclared is not None:
-                    raise RuntimeError(undeclared)
-
-            resolved_name, node = _resolve_to_node(
-                binding_resolver, nodes_by_name, component, edge.asked,
-            )
-            # A name may identify an instance; the class it is an instance
-            # of is what the registry holds.
-            registered_class = registry.get(implementation_of(resolved_name))
-
-            if edge.kind is EdgeKind.COMPANION:
-                # Companions add no ordering edge; they are checked here
-                # because this is where every way a session comes to hold
-                # its components -- activation, hand registration, restore --
-                # converges.
-                _check_companion(
-                    component, edge.asked, resolved_name, node,
-                    registered_class, session_scoped, session_type,
-                    active_names, explain_missing_component, with_explanation,
-                )
-                continue
-
-            is_wrap = edge.kind is EdgeKind.WRAPS
-            required_type = edge.expected_type
-            if (
-                    registered_class is None
-                    or not issubclass(registered_class, required_type)
-            ):
-                described = (
-                    missing_dependency_message(
-                        category=required_type,
-                        name=edge.asked,
-                        resolved_name=resolved_name,
-                        roles=roles,
-                        consumer=component,
-                    )
-                    if registered_class is None else None
-                )
-                if described is not None:
-                    raise RuntimeError(described)
-                raise RuntimeError(with_explanation(
-                    (
-                        f"invalid wraps target! Hook '{edge.asked}' resolves "
-                        f"to '{resolved_name}', which is not registered as a "
-                        "Hook."
-                        if is_wrap else
-                        f"unmet dependency! {required_type.__name__} "
-                        f"'{edge.asked}' resolves to '{resolved_name}', which "
-                        f"is not registered as a {required_type.__name__}."
-                    ),
-                    explain_missing_component(
-                        edge.asked,
-                        resolved_name,
-                        expected_type=required_type,
-                        session_type=session_type,
-                        consumer=component,
-                    ),
-                ))
-
-            target_id = node.id if node is not None else registered_class.id
-            if is_wrap:
-                if target_id == component.id:
-                    raise RuntimeError(
-                        f"Hook '{component.name}' cannot wrap itself"
-                    )
-                if target_id in wrapped_targets:
-                    raise RuntimeError(
-                        f"Hook '{component.name}' wraps Hook '{resolved_name}' "
-                        "more than once after component binding resolution"
-                    )
-                wrapped_targets.add(target_id)
-
-            if session_scoped and node is None:
-                raise RuntimeError(with_explanation(
-                    (
-                        f"invalid wraps target! Hook '{edge.asked}' resolves "
-                        f"to '{resolved_name}', which is not configured in "
-                        "this session."
-                        if is_wrap else
-                        f"unmet dependency! {required_type.__name__} "
-                        f"'{edge.asked}' resolves to '{resolved_name}', which "
-                        "is not configured in this session."
-                    ),
-                    explain_missing_component(
-                        edge.asked,
-                        resolved_name,
-                        expected_type=required_type,
-                        session_type=session_type,
-                        consumer=component,
-                        active_names=active_names,
-                    ),
-                ))
-
-            if is_wrap:
-                _validate_wrapping_lifecycle(
-                    component,
-                    node if node is not None else registered_class,
-                    session_scoped=session_scoped,
-                )
-            _add_execution_edge(
-                component.id, target_id, edge,
-                prerequisites_graph, edge_reasons,
-            )
+            try:
+                order_edge(component, edge, writes, wrapped_targets)
+            except REFUSALS as error:
+                _refuse(gaps, error, component)
+                wanted += _order_wanted(component, edge, writers, nodes_by_name, binding_resolver)
+            else:
+                if edge.kind is EdgeKind.READS and len(writers.get(edge.asked, ())) > 1:
+                    wanted += _order_wanted(component, edge, writers, nodes_by_name, binding_resolver)
+    for dependent, prerequisite, reason in wanted:
+        if not _waits_on(prerequisite, dependent, prerequisites_graph):
+            prerequisites_graph[dependent].append(prerequisite)
+            edge_reasons.setdefault((dependent, prerequisite), reason)
 
     if session_scoped:
         # The runtime takes every iteration hook's cadence modulo the
@@ -319,10 +366,19 @@ def topological_sort_components(
             if isinstance(component, IterationHook):
                 if planned and not hasattr(component, "call_every"):
                     continue        # set by its constructor
-                iteration_cadence(component)
+                check = iteration_cadence
             elif isinstance(component, Step):
-                _reject_step_cadence(component)
-        _reject_unplaced_steps(selected_components, prerequisites_graph, unknown, unplaced_steps)
+                check = _reject_step_cadence
+            else:
+                continue
+            try:
+                check(component)
+            except REFUSALS as error:
+                _refuse(gaps, error, component)
+        _reject_unplaced_steps(selected_components, prerequisites_graph, unknown,
+                               None if gaps is None else gaps.unplaced)
+    if gaps is not None:
+        _break_cycles(selected_components, prerequisites_graph, edge_reasons, gaps)
 
     dependents_graph: dict[str, list[str]] = {
         component_id: [] for component_id in prerequisites_graph
@@ -333,7 +389,7 @@ def topological_sort_components(
 
     # One queue per hook tier, the outermost drained first; with one tier
     # this is a plain first-in-first-out topological sort.
-    tiers = _sort_tiers(selected_components, prerequisites_graph)
+    tiers = _sort_tiers(selected_components, prerequisites_graph, gaps)
     queues: dict[int, deque] = {tier: deque() for tier in sorted(set(tiers.values()))}
     prerequisite_count = {}
     for component_id, prerequisites in prerequisites_graph.items():
@@ -359,7 +415,7 @@ def topological_sort_components(
         }
         raise RuntimeError(
             "Cyclic dependency detected in the component graph! "
-            + _describe_cycle(remaining, prerequisites_graph, edge_reasons)
+            + _describe_cycle(_cycle_among(remaining, prerequisites_graph), edge_reasons)
         )
 
     return {
@@ -374,7 +430,7 @@ def _hook_tier_of(component) -> HookTier | None:
     return cls.hook_tier() if issubclass(cls, Hook) else None
 
 
-def _sort_tiers(components, prerequisites_graph) -> dict[str, int]:
+def _sort_tiers(components, prerequisites_graph, gaps: GraphGaps | None = None) -> dict[str, int]:
     """The tier each component is sorted in: a hook's own, or the outermost
     of the hooks that need it (a prerequisite of an outer hook comes with
     it, so nothing of an inner tier is sorted in between).
@@ -396,13 +452,13 @@ def _sort_tiers(components, prerequisites_graph) -> dict[str, int]:
             seen.add(current)
             own = _hook_tier_of(by_id[current])
             if own is not None and own > tier:
-                raise RuntimeError(
+                _refuse(gaps, RuntimeError(
                     f"Hook '{by_id[component_id].name}' is in HookTier.{tier.name}, so "
                     "it runs outside every hook of an inner tier, but it is ordered "
                     f"after Hook '{by_id[current].name}' (HookTier.{own.name}), which "
                     "a declaration puts first (e.g. that hook wraps it): a hook "
                     "cannot be ordered after a hook of an inner tier."
-                )
+                ), by_id[component_id], by_id[current])
             tiers[current] = min(tiers[current], tier)
             pending.extend(prerequisites_graph[current])
     return tiers
@@ -475,25 +531,90 @@ def _add_execution_edge(
         edge_reasons.setdefault((target_id, source_id), "wrapped by")
 
 
-def _checked_writers(nodes_by_name, context_keys) -> dict[str, str]:
-    """Key -> the one component that writes it.
+def _checked_keys(components, gaps: GraphGaps | None) -> dict:
+    """`context_keys_of`; with `gaps`, a component it refuses keeps the keys
+    it declares when it can take part in an iteration, else has none."""
+    if gaps is None:
+        return context_keys_of(components)
+    keys: dict = {}
+    for component in components:
+        try:
+            keys.update(context_keys_of([component]))
+        except REFUSALS as error:
+            _refuse(gaps, error, component)
+            if takes_part_in_iterations(component):
+                keys[component.name] = context_keys(component)
+    return keys
+
+
+def _checked_writers(nodes_by_name, context_keys, gaps: GraphGaps | None = None) -> dict[str, list[str]]:
+    """Key -> the component that writes it.
 
     Two writers of one key are rejected: their order would be a guess, and a
-    guess is what the resolution rules refuse to make.
+    guess is what the resolution rules refuse to make. (With `gaps`: noted
+    on both, and both listed.)
     """
-    writers: dict[str, str] = {}
+    writers: dict[str, list[str]] = {}
     for name, (_, writes) in context_keys.items():
         for key in writes:
-            other = writers.get(key)
-            if other is not None and other != name:
-                raise RuntimeError(
+            others = [other for other in writers.get(key, ()) if other != name]
+            if others:
+                other = nodes_by_name[others[0]]
+                _refuse(gaps, RuntimeError(
                     f"iteration_context key '{key}' is written by both "
-                    f"{nodes_by_name[other].id} and {nodes_by_name[name].id}. "
+                    f"{other.id} and {nodes_by_name[name].id}. "
                     "Each key has one writer, so the order of the two is "
                     "never guessed; have one of them write another key."
-                )
-            writers[key] = name
+                ), other, nodes_by_name[name])
+            writers[key] = [*others, name]
     return writers
+
+
+def _order_wanted(component, edge, writers, nodes_by_name, binding_resolver) -> list[tuple[str, str, str]]:
+    """The (dependent id, prerequisite id, reason) orders an edge a plan
+    went past still says: after each step writing the key, or as declared."""
+    if edge.kind is EdgeKind.READS:
+        if not isinstance(component, Step):
+            return []
+        return [(component.id, nodes_by_name[name].id, edge.reason) for name in writers.get(edge.asked, ())
+                if name != component.name and isinstance(nodes_by_name[name], Step)]
+    try:
+        _, node = _resolve_to_node(binding_resolver, nodes_by_name, component, edge.asked)
+    except REFUSALS:
+        return []
+    if node is None or node.id == component.id or edge.execution is None:
+        return []
+    return [(component.id, node.id, edge.reason) if edge.execution == "after" else (node.id, component.id, "wrapped by")]
+
+
+def _waits_on(component_id: str, other: str, prerequisites_graph) -> bool:
+    """Whether `component_id` runs after `other`, directly or not (or is it)."""
+    seen, pending = set(), [component_id]
+    while pending:
+        current = pending.pop()
+        if current == other:
+            return True
+        if current not in seen:
+            seen.add(current)
+            pending.extend(prerequisites_graph[current])
+    return False
+
+
+def _break_cycles(components, prerequisites_graph, edge_reasons, gaps: GraphGaps) -> None:
+    """Note each cycle on the components in it, and leave out one of its
+    orders, so that the rest can be sorted."""
+    by_id = {component.id: component for component in components}
+    while True:
+        remaining = set(prerequisites_graph)
+        while placed := {item for item in remaining if not remaining.intersection(prerequisites_graph[item])}:
+            remaining -= placed
+        if not remaining:
+            return
+        cycle = _cycle_among(remaining, prerequisites_graph)
+        _refuse(gaps, RuntimeError("Cyclic dependency detected in the component graph! "
+                                   + _describe_cycle(cycle, edge_reasons)), *(by_id[item] for item in dict.fromkeys(cycle)))
+        dependent, prerequisite = cycle[-2:]
+        prerequisites_graph[dependent] = [item for item in prerequisites_graph[dependent] if item != prerequisite]
 
 
 def _add_read_edge(
@@ -507,7 +628,7 @@ def _add_read_edge(
         *,
         planned: bool = False,
         unknown: Mapping[str, str] | None = None,
-        missing_reads: dict[str, list[str]] | None = None,
+        gaps: GraphGaps | None = None,
 ) -> None:
     """Order a step after the writer of a key it reads, after checking the
     key is there on every iteration the reader runs.
@@ -524,7 +645,10 @@ def _add_read_edge(
             f"step cannot update a key in place: write a new key (e.g. "
             f"'{key}_updated') and read that instead."
         )
-    writer_name = writers.get(key)
+    written_by = writers.get(key, [])
+    if len(written_by) > 1:
+        return      # refused already: which of them it reads is not known
+    writer_name = written_by[0] if written_by else None
     if writer_name is None and unknown:
         return      # planned: a component whose keys are unknown may write it
     if writer_name is None:
@@ -535,8 +659,8 @@ def _add_read_edge(
             "produces it, or configure a built-in step that does. Keys "
             f"written in this session: {available}."
         )
-        if missing_reads is not None:
-            missing_reads.setdefault(reader.name, []).append(message)
+        if gaps is not None:
+            gaps.missing_reads.setdefault(reader.name, []).append(message)
             return
         raise RuntimeError(message)
     writer = nodes_by_name[writer_name]
@@ -545,6 +669,8 @@ def _add_read_edge(
     # or a hook.
     if planned and not (_has_cadence(writer) and _has_cadence(reader)):
         cadences = None     # a constructor sets one of them
+    elif gaps is not None and not all(isinstance(end, Step) or is_valid_cadence(end.call_every) for end in (writer, reader)):
+        cadences = None     # refused on the hook whose cadence it is
     else:
         cadences = (iteration_cadence(writer), iteration_cadence(reader))
     if cadences is not None and cadences[1] % cadences[0] != 0:
@@ -604,12 +730,9 @@ def _check_companion(
         ))
 
 
-def _describe_cycle(
-        remaining: set[str],
-        prerequisites_graph: Mapping[str, list[str]],
-        edge_reasons: Mapping[tuple[str, str], str],
-) -> str:
-    """Name one cycle among the components the sort could not place.
+def _cycle_among(remaining: set[str], prerequisites_graph: Mapping[str, list[str]]) -> list[str]:
+    """One cycle among the components the sort could not place, each waiting
+    on the next, the first again at its end.
 
     Every one of them waits on at least one other that could not be placed,
     so following those waits from any of them must come back round.
@@ -624,7 +747,11 @@ def _describe_cycle(
             prerequisite for prerequisite in prerequisites_graph[current]
             if prerequisite in remaining
         )
-    cycle = path[seen[current]:] + [current]
+    return path[seen[current]:] + [current]
+
+
+def _describe_cycle(cycle: list[str], edge_reasons: Mapping[tuple[str, str], str]) -> str:
+    """The cycle as a chain of reasons."""
     parts = [cycle[0]]
     for dependent, prerequisite in zip(cycle, cycle[1:]):
         reason = edge_reasons.get((dependent, prerequisite), "requires")
@@ -645,13 +772,13 @@ def execution_graph_of(
         order: Mapping[str, int],
         imported: Mapping[str, str] | None = None,
         planned: bool = False,
-        unfilled: Collection[tuple[str, str]] = frozenset(),
+        gaps: GraphGaps | None = None,
 ) -> ExecutionGraph:
     """The session's execution graph as data, in the run order `order`
     (`topological_sort_components`), each dependency resolved for the
     component that declared it, as the sort resolves it. `planned`: the
     components are planned, not built (as for the sort); a node says what is
-    not known without its constructor."""
+    not known without its constructor. `gaps`: those the sort was given."""
     ordered = sorted([*resources, *hooks, *steps], key=lambda component: order[component.id])
     ordered_resources = [component for component in ordered if isinstance(component, Resource)]
     ordered_hooks = [component for component in ordered if isinstance(component, Hook)]
@@ -683,7 +810,7 @@ def execution_graph_of(
     def calls(pairs) -> tuple[ExecutionCall, ...]:
         return tuple(ExecutionCall(component.name, method) for component, method in pairs)
 
-    unknown = unknown_context_keys(ordered) if planned else {}
+    unknown = unknown_context_keys(ordered, gaps) if planned else {}
     dataflow = _dataflow([component for component in [*ordered_hooks, *ordered_steps]
                           if component.name not in unknown])
     return ExecutionGraph(
@@ -692,7 +819,8 @@ def execution_graph_of(
         epochs=epochs,
         nodes=tuple(_node(component, binding_resolver, nodes_by_name, unknown.get(component.name))
                     for component in ordered),
-        edges=_edges(ordered, binding_resolver, nodes_by_name, dataflow, unknown, unfilled),
+        edges=_edges(ordered, binding_resolver, nodes_by_name, unknown,
+                     frozenset() if gaps is None else gaps.unfilled),
         role_bindings=role_bindings,
         consumer_bindings=consumer_bindings,
         imported=tuple(ImportedComponent(instance, entry)
@@ -732,20 +860,25 @@ def _node(component, binding_resolver, nodes_by_name, keys_unknown: str | None) 
         activates=tuple(_component_companions(component, binding_resolver, nodes_by_name)),
         reads=keys("reads"),
         writes=keys("writes"),
-        cadence=getattr(component, "call_every", None) if iteration_hook else None,
+        cadence=cadence if iteration_hook and is_valid_cadence(cadence := getattr(component, "call_every", None)) else None,
         keys_unknown=keys_unknown,
         tier=tier.name.lower() if (tier := _hook_tier_of(component)) is not None else None,
         cadence_unknown=iteration_hook and not hasattr(component, "call_every"),
     )
 
 
-def _edges(components, binding_resolver, nodes_by_name, dataflow, unknown,
+def _edges(components, binding_resolver, nodes_by_name, unknown,
            unfilled: Collection[tuple[str, str]] = frozenset()) -> tuple[ExecutionEdge, ...]:
     """Every relation between the session's components, by instance name: a
     dependency to the instance its consumer is given, a read to the key's
-    writer (planned: a key whose writer is not known has none)."""
-    writers = {item.key: item.writer for item in dataflow}
-    names_by_id = {component.id: component.name for component in components}
+    writer (planned: a key whose writer is not known has none; one that
+    several write, going past that, is read from those before its reader)."""
+    writers: dict[str, list[str]] = {}
+    for component in components:
+        if component.name not in unknown and takes_part_in_iterations(component):
+            for key in context_keys(component)[1]:
+                writers.setdefault(key, []).append(component.name)
+    place = {component.name: index for index, component in enumerate(components)}
     edges = []
     for component in components:
         reads = () if component.name in unknown else context_keys(component)[0]
@@ -754,23 +887,32 @@ def _edges(components, binding_resolver, nodes_by_name, dataflow, unknown,
                 continue
             if edge.kind is EdgeKind.READS:
                 # The sort refused a key nothing writes, unless some keys are unknown.
-                if writers.get(edge.asked) is not None:
-                    writer = names_by_id[writers[edge.asked]]
-                    edges.append(ExecutionEdge(component.name, writer, edge.kind.value, edge.asked))
+                written_by = writers.get(edge.asked, [])
+                if len(written_by) > 1:
+                    others = [name for name in written_by if name != component.name]
+                    written_by = [name for name in others if not isinstance(component, Step)
+                                  or place[name] < place[component.name]] or others
+                edges += [ExecutionEdge(component.name, writer, edge.kind.value, edge.asked) for writer in written_by]
                 continue
             target = _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked)
+            if target not in nodes_by_name:
+                continue        # refused: nothing here is it
             edges.append(ExecutionEdge(component.name, target, edge.kind.value, edge.asked))
     return tuple(edges)
 
 
 def _dependency_display_name(binding_resolver, nodes_by_name, consumer, name):
-    """Name the instance `consumer` is given for `name`, as the sort decides."""
-    resolved_name, node = _resolve_to_node(
-        binding_resolver,
-        nodes_by_name,
-        consumer,
-        name,
-    )
+    """Name the instance `consumer` is given for `name`, as the sort decides
+    (one it could not tell, going past that: the name asked)."""
+    try:
+        resolved_name, node = _resolve_to_node(
+            binding_resolver,
+            nodes_by_name,
+            consumer,
+            name,
+        )
+    except ComponentDependencyError:
+        return name
     return resolved_name if node is None else node.name
 
 
@@ -783,10 +925,8 @@ def _component_companions(
     for edge in declared_edges(component):
         if edge.kind is not EdgeKind.COMPANION:
             continue
-        resolved_name, node = _resolve_to_node(
-            binding_resolver, nodes_by_name, component, edge.asked,
-        )
-        names.append(resolved_name if node is None else node.id)
+        name = _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked)
+        names.append(nodes_by_name[name].id if name in nodes_by_name else name)
     return names
 
 
@@ -804,10 +944,11 @@ def _dataflow(components) -> tuple[DataflowKey, ...]:
                  for key in sorted(set(writers) | set(readers)))
 
 
-def unknown_context_keys(components) -> dict[str, str]:
+def unknown_context_keys(components, gaps: GraphGaps | None = None) -> dict[str, str]:
     """Of planned components (constructor not run), those whose context keys
     are not known without it, and why: instance name -> the error asking
-    for them raised (an attribute only a constructor sets)."""
+    for them raised (an attribute only a constructor sets; with `gaps`, also
+    keys that are refused, noted there)."""
     unknown = {}
     for component in components:
         try:
@@ -815,6 +956,9 @@ def unknown_context_keys(components) -> dict[str, str]:
             context_mapping(component, "writes")
         except AttributeError as error:
             unknown[component.name] = f"{type(error).__name__}: {error}"
+        except REFUSALS as error:
+            _refuse(gaps, error, component)
+            unknown[component.name] = str(error)
     return unknown
 
 

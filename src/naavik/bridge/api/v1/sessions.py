@@ -156,6 +156,9 @@ class ExecutionNodeView(FromDomain):
     imported_config: dict[str, Any] | None = None
     #: Why nothing orders this step (an edit's graph runs it first).
     unplaced: str | None = None
+    #: What else the session would refuse it for: a key another writes too, a
+    #: cycle it is in, a cadence that cannot be (an edit's graph places it).
+    refused: list[str] = []
 
 
 class ExecutionEdgeView(FromDomain):

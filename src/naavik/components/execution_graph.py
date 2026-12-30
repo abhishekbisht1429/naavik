@@ -77,6 +77,10 @@ class ExecutionNode:
     #: Why nothing orders this step (planned keeping invalid components: it
     #: runs first); None when something does, or for anything else.
     unplaced: str | None = None
+    #: What else the session would refuse this component for (planned
+    #: keeping invalid components): a key another writes too, a cycle it is
+    #: in, a cadence that cannot be; empty when nothing.
+    refused: tuple[str, ...] = ()
     #: A default instance the session does not write (planned): the values
     #: it gets, which writing its entry replaces; None for anything else.
     default_config: dict[str, Any] | None = None
@@ -212,6 +216,7 @@ class ExecutionGraph:
                 "reads": tuple(ContextKey(**key) for key in item["reads"]),
                 "writes": tuple(ContextKey(**key) for key in item["writes"]),
                 "unfilled": tuple(item.get("unfilled", ())),
+                "refused": tuple(item.get("refused", ())),
             })
 
         return cls(

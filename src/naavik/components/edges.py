@@ -10,7 +10,7 @@ another.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any
@@ -220,6 +220,7 @@ def resolve_edges(
         context_reads: Iterable[str] = (),
         writers: Mapping[str, str] | None = None,
         given: Mapping[str, str] | None = None,
+        unresolved: Callable[[Edge, ComponentDependencyError], None] | None = None,
 ) -> list[Edge]:
     """`declared_edges`, each resolved for `consumer` in this session.
 
@@ -227,6 +228,8 @@ def resolve_edges(
     (`given`: asked name -> instance) resolves to that instance. Other names
     resolve through the bindings; a read resolves to its key's writer in
     `writers` (None when there is none, for the caller to report).
+    `unresolved` given: an edge several instances could fill is left out,
+    and it is called with it and why, instead of raising.
     """
     active = set(active)
     writers = writers or {}
@@ -241,10 +244,15 @@ def resolve_edges(
             bindings, edge.asked, consumer=consumer, active=active,
         )
 
-    return [
-        edge.resolved(target(edge))
-        for edge in declared_edges(component, context_reads)
-    ]
+    edges = []
+    for edge in declared_edges(component, context_reads):
+        try:
+            edges.append(edge.resolved(target(edge)))
+        except ComponentDependencyError as error:
+            if unresolved is None:
+                raise
+            unresolved(edge, error)
+    return edges
 
 
 # -- the wiring components were given --------------------------------------------

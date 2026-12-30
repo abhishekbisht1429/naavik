@@ -17580,6 +17580,14 @@
               }
             ],
             "title": "Unplaced"
+          },
+          "refused": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refused",
+            "default": []
           }
         },
         "type": "object",
@@ -17602,7 +17610,8 @@
           "unavailable",
           "default_config",
           "imported_config",
-          "unplaced"
+          "unplaced",
+          "refused"
         ],
         "title": "ExecutionNodeView",
         "description": "A component of the session (`execution_graph.ExecutionNode`)."

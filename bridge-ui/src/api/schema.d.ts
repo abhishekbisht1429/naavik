@@ -5392,6 +5392,11 @@ export interface components {
             } | null;
             /** Unplaced */
             unplaced: string | null;
+            /**
+             * Refused
+             * @default []
+             */
+            refused: string[];
         };
         /**
          * ExperimentCheckpoint

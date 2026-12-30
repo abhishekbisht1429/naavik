@@ -18,6 +18,7 @@ from naavik.components import (
     requires_resource,
     requires_step,
     resource,
+    singleton,
     step,
     writes,
 )
@@ -357,3 +358,104 @@ def test_a_default_instance_the_session_does_not_write_says_what_values_it_gets(
     # Written, its own values are the session's; not written, its defaults are what it gets.
     assert defaults == {"data_recorder": {"scalars": {"call_every": 10}}}
     assert ExecutionGraph.from_json(graph.as_json()).node("data_recorder").default_config == {"scalars": {"call_every": 10}}
+
+
+def _step(name, read=(), written=(), **attributes):
+    """A registered step reading and writing those keys."""
+    def run(self, session, **values):
+        return 1
+
+    cls = type(f"_{name}", (Step,), {"run": run, **attributes})
+    for keys, declare in ((read, reads), (written, writes)):
+        if keys:
+            cls = declare(*keys)(cls)
+    return step(name)(cls)
+
+
+def _refused(tmp_path, **components):
+    """The graph planned to be fixed of a session building refuses, and what refuses it on each component."""
+    config = _config(tmp_path, **components)
+    with pytest.raises((RuntimeError, TypeError, ValueError)):
+        plan_execution_graph(config)
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert ExecutionGraph.from_json(graph.as_json()) == graph and graph.text()
+    return graph, {node.name: node.refused for node in graph.nodes if node.refused}
+
+
+def test_a_key_two_steps_write_is_said_on_both_and_its_reader_is_drawn_after_both(tmp_path):
+    _step("tw_load", written=("image", "mask"))
+    _step("tw_union", read=("image",), written=("mask",))
+    _step("tw_loss", read=("mask",))
+    graph, refused = _refused(tmp_path, tw_loss={}, tw_load={}, tw_union={})
+    assert set(refused) == {"tw_load", "tw_union"}
+    assert all("'mask' is written by both" in why for found in refused.values() for why in found)
+    assert [call.node for call in graph.steps] == ["tw_load", "tw_union", "tw_loss"]
+    assert {edge.target for edge in graph.edges if edge.source == "tw_loss" and edge.asked == "mask"} == {"tw_load", "tw_union"}
+
+
+def test_two_writers_of_a_key_one_of_them_after_its_reader_are_no_cycle_too(tmp_path):
+    _step("tr_load", written=("mask",))
+    _step("tr_grow", read=("mask",), written=("grown",))
+    _step("tr_fix", read=("grown",), written=("mask",))
+    graph, refused = _refused(tmp_path, tr_load={}, tr_grow={}, tr_fix={})
+    assert set(refused) == {"tr_load", "tr_fix"} and not any("Cyclic" in why for found in refused.values() for why in found)
+    assert [call.node for call in graph.steps] == ["tr_load", "tr_grow", "tr_fix"]
+
+
+def test_a_cycle_is_said_on_each_step_in_it_only(tmp_path):
+    _step("cy_a", read=("b",), written=("a",))
+    _step("cy_b", read=("a",), written=("b",))
+    _step("cy_after", read=("a",))
+    graph, refused = _refused(tmp_path, cy_a={}, cy_b={}, cy_after={})
+    assert set(refused) == {"cy_a", "cy_b"} and all("Cyclic dependency" in found[0] for found in refused.values())
+    assert {call.node for call in graph.steps} == {"cy_a", "cy_b", "cy_after"}
+
+
+def test_what_one_component_is_refused_for_is_said_on_it(tmp_path):
+    _step("on_source", written=("image",))
+    _step("on_place", read=("image",), written=("other",), call_every=2)
+    _step("on_slow", read=("tick",))
+    graph, refused = _refused(tmp_path, on_source={}, on_place={}, on_slow={}, pg_tick={})
+    assert set(refused) == {"on_place", "on_slow"}
+    assert "call_every=2" in refused["on_place"][0] and "only every 3 iterations" in refused["on_slow"][0]
+
+
+def test_a_dependency_several_instances_could_fill_is_left_out_saying_so(tmp_path):
+    config = _config(tmp_path, **{"pg_store#a": {}, "pg_store#b": {}, "pg_produce": {}})
+    del config["pg_store"]      # an instance of the name asked is the one meant
+    with pytest.raises(RuntimeError, match="2 active components implement"):
+        plan_execution_graph(config)
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    (why,) = graph.node("pg_produce").unfilled
+    assert "2 active components implement" in why
+    assert {"pg_store#a", "pg_store#b"} <= {node.name for node in graph.nodes}
+
+
+def test_a_component_allowed_once_held_twice_is_said_on_each(tmp_path):
+    @singleton
+    @resource("on_only")
+    class _Only(Resource):
+        def setup(self, session):
+            pass
+
+        def teardown(self, session):
+            pass
+
+    _, refused = _refused(tmp_path, **{"on_only#a": {}, "on_only#b": {}})
+    assert set(refused) == {"on_only#a", "on_only#b"}
+
+
+@pytest.mark.parametrize("broken, why", [
+    ({"pg_consume": 3}, "'pg_consume' is not a mapping"),
+    ({"pg_consume": {"dependency_bindings": "pg_store"}}, "must be a mapping of role names"),
+    ({"role_bindings": "pg_store"}, "'role_bindings' must be a mapping"),
+    ({"role_bindings": {"pg_produce": "pg_store"}}, "changes the component category"),
+    ({"hooks": {"pg_consume": {}}}, "is listed under 'hooks'"),
+])
+def test_an_entry_that_does_not_read_leaves_the_rest_planned(tmp_path, broken, why):
+    config = _config(tmp_path, pg_produce={}, **broken)
+    with pytest.raises((TypeError, ValueError)):
+        plan_execution_graph(config)
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert "pg_produce" in {node.name for node in graph.nodes}
+    assert any(why in problem for problem in graph.problems)

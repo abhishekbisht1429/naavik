@@ -153,13 +153,15 @@ class PlanningGaps:
     `at_launch`, the same for an import whose checkpoint a launch gives or
     finds, where nothing is wrong. `imported_configs`, each imported
     instance -> the config its checkpoint rebuilds it with, when its session
-    record can be read."""
+    record can be read. `refused`, an instance -> why the session would not
+    hold it as it is (planned all the same)."""
 
     def __init__(self) -> None:
         self.unfilled: dict[str, dict[str, str]] = {}
         self.unconfigured: dict[str, str] = {}
         self.bindings: dict[str, list[str]] = {}
         self.problems: list[str] = []
+        self.refused: dict[str, list[str]] = {}
         self.import_previews: list[ImportPreview] = []
         self.imported_configs: dict[str, dict] = {}
         self.unreadable_imports: dict[str, str] = {}
@@ -1215,13 +1217,21 @@ class SessionComponents:
             self,
             view: SessionConfigView,
             default_configs: Mapping[str, Mapping] | None,
+            gaps: "PlanningGaps | None" = None,
     ) -> tuple[list[str], dict[str, dict]]:
         """The roots activation starts from (defaults, then the configured
-        components) and each one's config."""
+        components) and each one's config. `gaps`: one of a name no session
+        may configure is noted there and left out."""
         component_configs: dict[str, dict] = {}
         configured_roots: list[str] = []
         for name, entry in view.components.items():
-            check_not_imported_suffix(name, "Configured component")
+            try:
+                check_not_imported_suffix(name, "Configured component")
+            except ValueError as error:
+                if gaps is None:
+                    raise
+                gaps.problems.append(str(error))
+                continue
             resolved_name = self.resolve_name(name)
             component_configs[resolved_name] = dict(entry.config)
             configured_roots.append(name)
@@ -1272,12 +1282,12 @@ class SessionComponents:
             raise ImportsNotPlanned(
                 f"{IMPORT_COMPONENTS_KEY} restores components from checkpoints, "
                 "so its plan is only known when the session is built")
-        roots, component_configs = self._configured_roots(view, default_configs)
+        roots, component_configs = self._configured_roots(view, default_configs, gaps)
         if imports and gaps is not None and import_root is not None:
             roots = self._preview_imports(imports, roots, component_configs, view, gaps, import_root,
                                           launch_checkpoints or {})
         plan = self._plan_activation(roots, component_configs, gaps=gaps)
-        order = self._construction_order(plan, roots)
+        order = self._construction_order(plan, roots, cycles_noted=gaps is not None)
         return ActivationPlan(tuple(
             PlannedComponent(name, plan[name].component_class,
                              plan[name].constructor_args[0] if plan[name].constructor_args else None)
@@ -1542,6 +1552,7 @@ class SessionComponents:
             *,
             context_keys=None,
             wiring=None,
+            unresolved=None,
     ) -> list[Edge]:
         """The shared edges of `component`, resolved for `consumer` here.
 
@@ -1550,6 +1561,7 @@ class SessionComponents:
         are listed, which is all activation can know before anything exists.
         `wiring` (name -> asked -> instance) is what each component was
         given; an injected edge follows it rather than the bindings.
+        `unresolved`: as `resolve_edges` takes it.
         """
         reads = ()
         writers = None
@@ -1564,6 +1576,7 @@ class SessionComponents:
             context_reads=reads,
             writers=writers,
             given=(wiring or {}).get(consumer),
+            unresolved=unresolved,
         )
 
     def _activate_all(
@@ -1862,7 +1875,7 @@ class SessionComponents:
 
         `gaps` given, what a session cannot build yet is planned anyway and
         noted there instead of raised: a dependency no registered component
-        fills, or whose component cannot be made without a config, is left
+        fills, several could, or whose component cannot be made without a config, is left
         out, an unfilled dependency of its consumer (`gaps.unfilled`): the
         session would not add it, so nothing stands for it; a root that cannot
         be made without a config is planned with an empty one
@@ -1892,8 +1905,12 @@ class SessionComponents:
         ) -> None:
             if name in self.components or name in plan:
                 return
+            def unresolved(edge: Edge, error: Exception) -> None:
+                gaps.unfilled.setdefault(name, {})[edge.asked] = str(error)
+
             edges = [
-                edge for edge in self._resolved_edges(component_class, name, known)
+                edge for edge in self._resolved_edges(
+                    component_class, name, known, unresolved=None if gaps is None else unresolved)
                 if edge.activates
             ]
             if constructor_args is None:
@@ -1968,7 +1985,7 @@ class SessionComponents:
         # Checked against everything the session will hold -- what this call
         # plans, companions included, and what an earlier call added -- or a
         # second activate_component() would slip a second instance past it.
-        self._check_instance_limits(set(plan) | set(self.components))
+        self._check_instance_limits(set(plan) | set(self.components), gaps)
         self._check_instances_together(plan, gaps)
         return plan
 
@@ -2045,8 +2062,11 @@ class SessionComponents:
             self,
             plan: Mapping[str, "_PlannedComponent"],
             roots: list[str],
+            *,
+            cycles_noted: bool = False,
     ) -> list[str]:
-        """Return the planned names prerequisite-first, or report a cycle.
+        """Return the planned names prerequisite-first, or report a cycle
+        (`cycles_noted`: go past it, the graph's sort notes the same one).
 
         Depth-first over prerequisite edges only; a companion is never a
         prerequisite, so a companion that requires the component activating
@@ -2064,6 +2084,8 @@ class SessionComponents:
             if name in done:
                 return
             if name in visiting:
+                if cycles_noted:
+                    return
                 # Components are wired as they are constructed, so a cycle has
                 # no valid construction order. Report it here, where the chain
                 # that closed it is still known.
@@ -2088,12 +2110,13 @@ class SessionComponents:
             visit(name)
         return order
 
-    def _check_instance_limits(self, planned: Iterable[str]) -> None:
+    def _check_instance_limits(self, planned: Iterable[str], gaps: "PlanningGaps | None" = None) -> None:
         """Reject a second instance of a component that must stay unique.
 
         Checked over everything the session will hold rather than as each is
         constructed, so the error does not depend on activation order and can
-        name every instance involved.
+        name every instance involved. A plan keeping going (`gaps`) notes it
+        on each of them.
         """
         by_implementation: dict[str, set[str]] = {}
         for name in planned:
@@ -2110,12 +2133,16 @@ class SessionComponents:
                 continue
             if not getattr(component_class, "singleton", False):
                 continue
-            raise ValueError(
+            error = ValueError(
                 f"Component '{implementation}' allows only one instance per "
                 f"session, but {sorted(names)} are configured. It is marked "
                 "@singleton because a second instance could not work "
                 "alongside the first."
             )
+            if gaps is None:
+                raise error
+            for name in sorted(names):
+                gaps.refused.setdefault(name, []).append(str(error))
 
     def _check_instances_together(
             self,

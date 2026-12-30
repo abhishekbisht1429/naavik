@@ -1480,6 +1480,25 @@ test("a component listed under its group (resources, steps) is moved by its name
 }, 20_000);
 
 describe("what is wrong with an edit's components", () => {
+  it("says what else the session would refuse a component for", () => {
+    const both = "iteration_context key 'mask' is written by both";
+    const found = componentProblems([], [{ name: "load", refused: [both] }, { name: "union", refused: [both] }, { name: "loss", refused: [] }], []);
+    expect(Object.fromEntries(found)).toEqual({ load: [both], union: [both] });
+  });
+
+  it("draws a key two steps write, a line from each, and a cycle", () => {
+    const step = (name: string) => ({ ...node(name, "step"), refused: ["refused"] });
+    const read = (reader: string, writer: string, key: string) => ({ source: reader, target: writer, kind: "reads", asked: key });
+    const names = ["load", "union", "loss"];
+    const graph = { ...GRAPH, setup: [], pre_iteration: [], post_iteration: [], nodes: names.map(step),
+      steps: names.map((name) => ({ node: name, method: "run" })),
+      edges: [read("loss", "load", "mask"), read("loss", "union", "mask"), read("load", "loss", "scale")] } as unknown as ExecutionGraph;
+    const drawn = canvasLayout({ graph, base: SESSION, sessionFile: FILE, components: [], files: FILES, changed: [] });
+    expect(drawn.nodes.map((item) => item.id)).toEqual(expect.arrayContaining(names));
+    expect(drawn.edges.filter((edge) => edge.kind === "reads").map((edge) => [edge.source, edge.target]).sort())
+      .toEqual([["load", "loss"], ["union", "loss"]]);
+  });
+
   it("gathers what each one's node says and the edit's problems inside its entry", () => {
     const components = [{ instance: "adam", component: "adam", path: ["adam"] }, { instance: "timer", component: "timer", path: ["hooks", "timer"] }];
     const found = componentProblems(components, [
