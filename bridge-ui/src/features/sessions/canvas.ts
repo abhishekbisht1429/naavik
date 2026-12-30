@@ -66,6 +66,8 @@ export interface CanvasNode {
   /** The file its entry comes from, when another (a shared one). */
   origin?: string;
   checkpointImport?: ImportPreview;
+  /** Only brought in with that import: the instance the import names, where its checkpoint is chosen (it has no `entry`). */
+  importedWith?: string;
   /** How many other sessions share that file. */
   sharedWith?: number;
   /** How many of its values the edit changes. */
@@ -254,8 +256,10 @@ export type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch" | "inst
 /** The node of an import that is not drawn: the instance it brings in, when its name is known (it is wired by it). */
 export const undrawnId = (preview: ImportPreview) => preview.instance ?? `import:${preview.entry}`;
 
-/** Whether the node `id` is what the entry of `preview` names, not only brought in with it. */
-export const isImportItself = (id: string, preview: ImportPreview) => preview.path.length > 1 && id === undrawnId(preview);
+/** Whether an instance is what an import names or only came with it: the import's one entry (its checkpoint) is the
+ * named one's alone. The instance `preview` names, when `id` is another (none while that is not known). */
+export const importedWith = (id: string, preview: Pick<ImportPreview, "instance"> | undefined) =>
+  preview?.instance && preview.instance !== id ? preview.instance : undefined;
 
 /** The previews of the imports not drawn: their checkpoint is not read here. */
 export const undrawnImports = (graph: { import_previews?: ImportPreview[] } | undefined) =>
@@ -375,6 +379,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   };
   const component = (name: string, kind: CanvasKind): Unplaced => {
     const node = byName.get(name);
+    const root = importedWith(name, checkpointImports.get(name));
     return {
       id: name,
       kind,
@@ -388,6 +393,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       pins: pinsOf?.get(name)?.length,
       defaultConfig: node?.default_config ?? undefined,
       ...placed(name),
+      ...(root ? { importedWith: root, entry: undefined, changed: 0 } : {}),
     };
   };
   const nodes: CanvasNode[] = [];

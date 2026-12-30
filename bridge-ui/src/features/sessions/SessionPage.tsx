@@ -173,6 +173,7 @@ function ComponentDialog({
   onRemove,
   onClose,
   onNameImport,
+  onOpenImport,
   unwritten = false,
   recordedPins = [],
 }: {
@@ -198,6 +199,8 @@ function ComponentDialog({
   onRemove?: () => void;
   /** An import under a label: keyed by the component it imports instead. */
   onNameImport?: (component: string) => void;
+  /** Brought in with an import: the card of what that names. */
+  onOpenImport?: () => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
@@ -244,7 +247,7 @@ function ComponentDialog({
             </Stack>
           </Alert>
         )}
-        <ComponentFiles entry={entry} files={node.entry && !unwritten ? [...originFiles(view.session, node.entry)] : []}
+        <ComponentFiles entry={entry} restored={node.importedWith !== undefined} files={node.entry && !unwritten ? [...originFiles(view.session, node.entry)] : []}
           sessionFile={view.path} unwritten={unwritten} sourceFile={implemented?.source_file}
           implementation={implemented?.implementation} repository={meta.data?.repository} />
         {checkpoint && (
@@ -255,7 +258,7 @@ function ComponentDialog({
               <ImportLabel label={String(checkpoint.path[1])} checkpoint={checkpoint.checkpoint ?? ""} query={catalogQuery(current.session)}
                 catalog={registered} onName={onNameImport} />
             )}
-            {!checkpoint.problem && !checkpoint.at_launch && <Text size="sm">Restored settings come from the checkpoint.</Text>}
+            {!checkpoint.problem && !checkpoint.at_launch && !node.importedWith && <Text size="sm">Restored settings come from the checkpoint.</Text>}
             {recordedPins.length > 0 && (
               <List size="sm" aria-label="Recorded dependencies">
                 {recordedPins.map((pin) => <List.Item key={pin.name}>{pin.name} → {pin.filler}</List.Item>)}
@@ -289,7 +292,14 @@ function ComponentDialog({
             </Stack>
           </Radio.Group>
         )}
-        {node.entry === undefined ? (
+        {node.importedWith ? (
+          <Group gap="xs" aria-label="Imported with">
+            <Text size="sm" style={{ flex: 1, overflowWrap: "anywhere" }}>
+              Imported with {node.importedWith}{checkpoint?.checkpoint && ` from ${checkpoint.checkpoint}`}. The checkpoint is chosen there.
+            </Text>
+            <Button size="xs" variant="light" onClick={onOpenImport}>Open {node.importedWith}</Button>
+          </Group>
+        ) : node.entry === undefined ? (
           <Text size="sm" c="dimmed">
             Not written in the session file, and no component of its name is in the catalog to edit it with.
           </Text>
@@ -881,7 +891,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     }
   }, [focus, layout]);
   const openNode = open && ((open.id === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === open.id)
-    ?? layout?.nodes.find((item) => item.checkpointImport && item.checkpointImport.entry === open.checkpointImport?.entry)) ?? open);
+    ?? layout?.nodes.find((item) => item.checkpointImport && !item.importedWith && item.checkpointImport.entry === open.checkpointImport?.entry)) ?? open);
   const openEntry = useMemo(() => {
     const item = openNode && !openNode.entry ? unwritten.find((each) => each.instance === openNode.id) : undefined;
     if (!openNode || !item) return undefined;
@@ -1153,6 +1163,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       )}
       {open && (
         <ComponentDialog
+          key={open.id}
           node={openEntry?.node ?? openNode!}
           unwritten={openEntry !== undefined}
           recordedPins={imported.has(open.id) ? wiring.pins.get(open.id) : undefined}
@@ -1181,6 +1192,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             setAddedFor((items) => ({ ...items, [named.instance]: "" }));
             setOpen(null);
           } : undefined}
+          onOpenImport={() => openInstance(openNode!.importedWith!)}
           onScope={(entry, scope) => { checkpoint(); setScopes((items) => ({ ...items, [entry]: scope })); }}
           onClose={() => setOpen(null)}
         />

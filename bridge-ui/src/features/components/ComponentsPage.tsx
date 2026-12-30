@@ -18,7 +18,7 @@ import type { Catalog, CatalogComponent } from "../configs/catalog";
 import { Form, type FormProps } from "../configs/Form";
 import { nodeAt, nodeOf, type Override, type Path, plainOf, type Schema, withOverride, withOverrides, withoutOverride } from "../configs/session";
 import { useOriginNames } from "./origins";
-import { originFiles } from "../sessions/canvas";
+import { importedWith, originFiles } from "../sessions/canvas";
 import { InsertChooser } from "../sessions/InsertPicker";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { categoryOf } from "../sessions/wiring";
@@ -81,7 +81,9 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
   if (view.error) return <ErrorPanel error={view.error} />;
   if (!view.data) return null;
   const written = new Set(view.data.components.map((item) => item.instance));
-  const imported = new Set(graph.data?.imported?.map((item) => item.instance));
+  const previews = new Map(graph.data?.import_previews?.map((item) => [item.entry, item]));
+  const imported = new Map(graph.data?.imported?.map((item) =>
+    [item.instance, importedWith(item.instance, previews.get(item.entry)) ? "auto-imported" : "checkpoint import"]));
   const levelOf = (file: string | undefined) =>
     !file || file === session ? "this session"
       : campaignShared.has(file) ? "shared in campaign"
@@ -92,7 +94,7 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
       return { instance: item.instance, component: item.component, level: levelOf(file), file };
     }),
     ...(graph.data?.nodes ?? []).filter((node) => !written.has(node.name))
-      .map((node) => ({ instance: node.name, component: node.component, level: imported.has(node.name) ? "checkpoint import" : "framework default", file: null })),
+      .map((node) => ({ instance: node.name, component: node.component, level: imported.get(node.name) ?? "framework default", file: null })),
   ];
   return (
     <Table aria-label="The session's components" verticalSpacing={4}>

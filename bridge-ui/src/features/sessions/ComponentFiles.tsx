@@ -24,9 +24,11 @@ const Mono = ({ children }: { children: React.ReactNode }) => (
   <Text size="xs" ff="monospace" style={{ overflowWrap: "anywhere" }}>{children}</Text>
 );
 
-export function ComponentFiles({ entry, files, sessionFile, unwritten, sourceFile, implementation, repository }: {
+export function ComponentFiles({ entry, restored = false, files, sessionFile, unwritten, sourceFile, implementation, repository }: {
   /** The entry's address in the session (`optimizer`, `hooks.timer`); none: not in the session's files. */
   entry: string | null;
+  /** Brought in from a checkpoint with another component: no file configures it. */
+  restored?: boolean;
   /** The files its values are read from. */
   files: string[];
   sessionFile: string;
@@ -44,7 +46,9 @@ export function ComponentFiles({ entry, files, sessionFile, unwritten, sourceFil
   return (
     <Stack gap={4}>
       <Row label="Configured in">
-        {entry === null ? (
+        {restored ? (
+          <Text size="xs" c="dimmed">No file: its settings come from the checkpoint.</Text>
+        ) : entry === null ? (
           <Text size="xs" c="dimmed">No file: the session builds it with its defaults.</Text>
         ) : unwritten ? (
           <Text size="xs" c="dimmed">

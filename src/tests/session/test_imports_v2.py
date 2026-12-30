@@ -803,6 +803,21 @@ def test_canvas_imports_can_be_planned_from_the_manifest_alone(tmp_path):
     }
 
 
+def test_a_planned_import_says_which_instance_it_names_and_which_only_came_with_it(tmp_path):
+    from naavik.session import plan_execution_graph
+
+    checkpoint, _ = composite_run(tmp_path)
+    config = importing_config(tmp_path, composite_import(checkpoint, instance_name="teacher"),
+                              {"net": "kimp_composite#teacher"}, kimp_consumer={})
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+
+    (preview,) = graph.import_previews
+    assert preview.instance == "kimp_composite#teacher"
+    assert {(item.instance, item.entry) for item in graph.imported} == {
+        ("kimp_composite#teacher", preview.entry), ("kimp_block#teacher", preview.entry)}
+
+
 # -- checked before it runs (a launch's check, the canvas) ------------------------------------------
 
 

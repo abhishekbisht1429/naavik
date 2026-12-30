@@ -44,7 +44,7 @@ import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pi
 import { type LaidRoute, type RoutedWire, stretched } from "./orthogonal";
 import type { Point } from "./routes";
 import { useRoutes } from "./useRoutes";
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, isImportItself, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side, RUN_ORDER } from "./canvas";
 import { type Pin, type PinState, type Wiring } from "./wiring";
 
@@ -380,8 +380,9 @@ function Chips({ node }: { node: CanvasNode }) {
     <Group gap={4} wrap="nowrap">
       {node.checkpointImport && (
         <Badge size="xs" variant="light" color={node.checkpointImport.problem ? "orange" : "violet"}
-          title={node.checkpointImport.problem ?? node.checkpointImport.at_launch ?? undefined}>
-          {node.checkpointImport.problem ? "Checkpoint unavailable" : node.checkpointImport.at_launch ? "Checkpoint given at launch" : "Checkpoint import"}
+          title={node.checkpointImport.problem ?? node.checkpointImport.at_launch ?? (node.importedWith && `Imported with ${node.importedWith}`)}>
+          {node.checkpointImport.problem ? "Checkpoint unavailable" : node.checkpointImport.at_launch ? "Checkpoint given at launch"
+            : node.importedWith ? "Auto-imported" : "Checkpoint import"}
         </Badge>
       )}
       {node.group === "shared" && !node.checkpointImport && (
@@ -865,8 +866,8 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       width: fit ? fit.width : Math.max(node.width, placed?.width ?? 0),
       height: fit ? fit.height : Math.max(node.height, placed?.height ?? 0),
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
-      // An import is, by the resource it names: what that brings goes with it.
-      deletable: node.entry !== undefined && !area && (!node.checkpointImport || isImportItself(node.id, node.checkpointImport)),
+      // An import is, by the resource it names (what that brings has no entry, and goes with it).
+      deletable: node.entry !== undefined && !area && node.checkpointImport?.path.length !== 1,
       ...(fixed(node) ? { draggable: false } : {}),
       // The run order ribbon: under the cards it cuts.
       ...(node.kind === "run-order" ? { selectable: false } : {}),

@@ -1889,6 +1889,42 @@ test("checkpoint imports carry their entry and unavailable imports have their ow
   expect(layout.nodes.some(({ id }) => id === "train")).toBe(true);
 });
 
+describe("what an import brings in with the component it names", () => {
+  const entry = "import_components.model";
+  const graph = { ...GRAPH, imported: [{ instance: "optimizer", entry }, { instance: "model", entry }],
+    import_previews: [{ entry, path: ["import_components", "model"], checkpoint: "runs/a", problem: null, at_launch: null, instance: "model" }] };
+
+  test("only the component imported has the import's entry, and its changes", () => {
+    const layout = canvasLayout({ graph, base: SESSION, sessionFile: FILE, components: COMPONENTS, files: undefined,
+      changed: ["import_components.model.checkpoint"] });
+    const [named, brought] = ["model", "optimizer"].map((id) => layout.nodes.find((node) => node.id === id)!);
+    expect(named).toMatchObject({ entry: ["import_components", "model"], changed: 1 });
+    expect(named!.importedWith).toBeUndefined();
+    expect(brought).toMatchObject({ importedWith: "model", changed: 0 });
+    expect(brought!.entry).toBeUndefined();
+  });
+
+  test("its checkpoint is chosen on the component imported, which the others lead to", async () => {
+    const answer = bridge(() => json(graph));
+    renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === `/api/v1/configs/${FILE}`
+      ? json({ ...VIEW, session: { ...(SESSION as object), entries: [...(SESSION as unknown as { entries: unknown[] }).entries,
+        ...(mapping([["import_components", mapping([["model", mapping([["checkpoint", scalar("runs/a", "str")]])]])]] as never) as unknown as { entries: unknown[] }).entries] } })
+      : answer(url, request));
+    fireEvent.click(await canvasNode("optimizer"));
+    const brought = await screen.findByRole("dialog", { name: "optimizer" });
+    expect(within(brought).getByLabelText("Imported with").textContent).toContain("Imported with model from runs/a");
+    expect(within(brought).getByText("No file: its settings come from the checkpoint.")).toBeTruthy();
+    expect(within(brought).queryByLabelText(/checkpoint$/)).toBeNull();
+    expect(within(brought).queryByRole("button", { name: "Remove the import" })).toBeNull();
+
+    fireEvent.click(within(brought).getByRole("button", { name: "Open model" }));
+    const named = await screen.findByRole("dialog", { name: "model" });
+    expect(within(named).getByRole("button", { name: "Remove the import" })).toBeTruthy();
+    expect(within(named).queryByLabelText("Imported with")).toBeNull();
+    expect((await within(named).findAllByLabelText(/checkpoint$/)).length).toBeGreaterThan(0);
+  }, 15_000);
+});
+
 test("session settings a shared file sets stop the launch until moved into the sessions, in one change", async () => {
   const sharedSettings = {
     message: `${SHARED} sets session_config, and ${FILE} includes it`, kind: "invalid_value",
