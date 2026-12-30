@@ -272,9 +272,9 @@ makes such a file; by hand:
   `git rev-parse dev` prints the full SHA. A private repository needs its
   own access from Big Red 200 (a deploy key or token).
 
-- **CUDA torch**: add the PyTorch index to the file, e.g.
-  `--extra-index-url https://download.pytorch.org/whl/cu124` (or compile
-  with `--emit-index-url`), and pin `torch` to that index's version.
+- **torch for older GPUs** (V100, P100): the default torch does not run on
+  them. Give the host `torch_build: cu126` and make its file:
+  [Hosts whose GPUs need another torch](10-mission-projects.md#hosts-whose-gpus-need-another-torch-v100).
 
 Commit the requirements file with the mission file.
 

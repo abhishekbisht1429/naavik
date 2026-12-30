@@ -1228,7 +1228,9 @@ naavik update-requirements
 ```
 
 [Setting up a project](10-mission-projects.md) gives the full steps, for this
-repository and for projects that depend on it.
+repository and for projects that depend on it. A host whose GPUs need another
+build of torch (a V100) says so with `torch_build`, and gets a requirements file
+of its own: [Hosts whose GPUs need another torch](10-mission-projects.md#hosts-whose-gpus-need-another-torch-v100).
 
 With `framework_from: installed` it must pin `naavik` exactly;
 with `this_repository` it must not contain it. Your project's code is never

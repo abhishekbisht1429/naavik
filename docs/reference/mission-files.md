@@ -128,6 +128,7 @@ replaced by the ranges of `pyproject.toml`.
 | Key | Meaning |
 |---|---|
 | `requirements_file` | Repository path of a fully pinned requirements file; required for a managed environment. It is installed with `pip install --no-deps`, so it must list every package, transitive ones included (`naavik update-requirements` makes it; see [Setting up a project](../guide/10-mission-projects.md)). Each line is `name==X.Y.Z`, or a direct reference with a full commit SHA (40 hex characters, or 64 in a SHA-256 repository) or an archive hash; the only options are `--index-url`, `--extra-index-url`, `--find-links`, and `--hash=` after a requirement. |
+| `torch_builds` | Torch build -> the requirements file of the hosts whose `python_environment` names it (`torch_build`), such as `{cu126: requirements/missions-cu126.txt}`; hosts that name none get `requirements_file`. `naavik update-requirements --torch-build cu126` makes the file and this entry. See [Hosts whose GPUs need another torch](../guide/10-mission-projects.md#hosts-whose-gpus-need-another-torch-v100). |
 | `python_version` | Python version `"X.Y"` or `"X.Y.Z"`, quoted (YAML reads `3.12` as a number). What `uv` or conda installs; with `base_python: {on_host: ...}` it must match the identity. It must satisfy `requires-python` in your `pyproject.toml`. |
 | `conda_packages` | Conda packages for `conda create` on a host with a `conda` environment (e.g. `["cudatoolkit=11.8"]`); part of the environment key. Refused on a `venv` host; an `existing` one gets a note. |
 

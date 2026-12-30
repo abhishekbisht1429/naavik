@@ -67,7 +67,7 @@ data is written: the builtin scheduler's `gpus` and `when_gpus_busy`; Slurm's
 `partitions`, `max_array_size` and, of `sbatch_options`, `account` and `qos`;
 `python_environment` in its usual forms (`existing: {path}`, `venv` built
 with uv in a `directory`, `conda` in a `directory` with an optional
-`conda_executable`) and its `build_on`; `paths`; `datasets` that are
+`conda_executable`), its `build_on` and its `torch_build`; `paths`; `datasets` that are
 `already_on_host` (each a name and its `root`); `data_preparation_runs_on`,
 `dataset_delivery`, `confirm_uploads_over`, `upload_streams` and
 `checkpoint_copies_directory`; and `default_host`. A mission already launched
@@ -259,10 +259,11 @@ python_environment:
 | `base_python` | needed to launch | `uv` (`uv python install <python_version>`; `uv` must be on `PATH`), or `{on_host: {interpreter, identity}}`: the host's own Python, `interpreter` (default `python3`, after the shell commands) with the `identity` `{implementation, version, executable, platform}` that `naavik show-site-interpreter` prints. `launch` checks it against the host and stops with the new block if the host changed it. |
 | `build_on` | `compute_node` | Where it is built; see [Where setup steps run](#where-setup-steps-run). |
 | `shell_commands_before_build` | `[]` | Shell lines before building (and before `show-site-interpreter`), after `shell_commands_before.everything`; part of the environment key. |
+| `torch_build` | the project's default | The build of torch this host's GPUs need, such as `cu126` for a V100: the project's `python_packages.torch_builds` names the requirements file installed for it. See [Hosts whose GPUs need another torch](../guide/10-mission-projects.md#hosts-whose-gpus-need-another-torch-v100). |
 
 | `conda` | Default | Meaning |
 |---|---|---|
-| `directory`, `build_on`, `shell_commands_before_build` | | As for `venv`. The environment is created with `conda create -p <env> -c conda-forge python=<python_version>` and the project's `python_packages.conda_packages`. |
+| `directory`, `build_on`, `shell_commands_before_build`, `torch_build` | | As for `venv`. The environment is created with `conda create -p <env> -c conda-forge python=<python_version>` and the project's `python_packages.conda_packages`. |
 | `bootstrap_interpreter` | conda's base Python | Path of the interpreter that runs the build's bootstrap, for a host whose own lacks what it needs. |
 | `activate_with_conda_run` | `false` | As for `existing`. |
 | `conda_executable` | `conda`, on `PATH` | Absolute path of the conda program, for a host whose jobs do not have conda on `PATH` (`/root/miniconda3/bin/conda`). Not part of the environment key: setting it builds nothing again. |
