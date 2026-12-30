@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { canvasLayout, type ExecutionGraph } from "./canvas";
 import { type LaidRoute, nudge, type Rect, rerouteMoved, routeWires, stretched, type Wire } from "./orthogonal";
-import { overlaps, type Point } from "./routes";
+import { overlaps, type Point, sharedLength } from "./routes";
 
 const rect = (id: string, x: number, y: number, width: number, height: number): Rect => ({ id, x, y, width, height });
 const straight = (points: Point[]) =>
@@ -309,5 +309,32 @@ describe("a route stretched while what it joins is dragged", () => {
     const points = shapes[3]!;
     expect(stretched(points, { x: 4, y: 5 }, { x: 4, y: 5 })).toEqual(points.map((point) => ({ x: point.x + 4, y: point.y + 5 })));
     expect(stretched(points, { x: 0, y: 0 }, { x: 0, y: 0 })).toBe(points);
+  });
+});
+
+describe("wires of one bundle", () => {
+  const cards = [rect("s", 0, 0, 100, 40), rect("t1", 300, 200, 100, 40), rect("t2", 300, 400, 100, 40)];
+  const from = { x: 50, y: 40, side: "bottom" as const, node: "s" };
+  const to = (node: string, y: number) => ({ x: 350, y, side: "top" as const, node });
+
+  it("run on one line out of their pin, others apart from it", () => {
+    const wires = [wire("far", from, to("t2", 400)), wire("near", from, to("t1", 200))];
+    const bundled = routeWires({ cards, frames: [], wires: wires.map((item) => ({ ...item, bundle: "b" })) });
+    const apart = routeWires({ cards, frames: [], wires });
+    const shared = (routed: typeof apart) => sharedLength(routed.get("far")!.points, routed.get("near")!.points);
+    expect(shared(bundled)).toBeGreaterThan(shared(apart));
+    for (const { points, pinched } of bundled.values()) {
+      expect(straight(points)).toBe(true);
+      expect(pinched).toBe(false);
+    }
+  });
+
+  it("are moved as one, off a line of another", () => {
+    const along = (y: number, end: number): Point[] => [{ x: 0, y: 0 }, { x: 0, y }, { x: end, y }, { x: end, y: 300 }];
+    const routes = [{ points: along(100, 200), movable: true, bundle: "b" }, { points: along(100, 260), movable: true, bundle: "b" },
+      { points: [{ x: 20, y: 0 }, { x: 20, y: 100 }, { x: 180, y: 100 }, { x: 180, y: 0 }], movable: true }];
+    nudge(routes, [], 14);
+    expect(routes[0]!.points[1]!.y).toBe(routes[1]!.points[1]!.y);
+    expect(Math.abs(routes[0]!.points[1]!.y - routes[2]!.points[1]!.y)).toBeGreaterThanOrEqual(13.5);
   });
 });

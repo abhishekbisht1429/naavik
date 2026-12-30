@@ -13,9 +13,9 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { keysSummary } from "./SessionCanvas";
+import { drawnBefore, keysSummary } from "./SessionCanvas";
 import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, headOf, RIBBON_TITLE, RUN_ORDER, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
-import { crossings, overlaps, type Point, LINE_GAP } from "./routes";
+import { crossings, overlaps, type Point, LINE_GAP, routeAfter, sharedLength } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
 import { AUTO_SAVE_KEY } from "../../ui/autoSave";
@@ -451,6 +451,65 @@ describe("the canvas laid out", () => {
       const steps = names.map((name) => at.get(name)!);
       const gaps = steps.slice(1).map((step, index) => step.y - steps[index]!.y - steps[index]!.height);
       expect(Math.max(...gaps)).toBeGreaterThan(Math.min(...gaps));
+    });
+  });
+
+  describe("the same keys read by several components", () => {
+    const read = (reader: string, writer: string, key: string) => ({ source: reader, target: writer, kind: "reads", asked: key });
+    const drawnOf = (steps: string[], hooks: string[], edges: object[]) => {
+      const graph = { ...GRAPH, edges, setup: [], post_iteration: [],
+        nodes: [...steps.map((name) => node(name, "step")), ...hooks.map((name) => node(name, "hook", name, { tier: null }))],
+        pre_iteration: hooks.map((name) => ({ node: name, method: "pre_iteration_callback" })),
+        steps: steps.map((name) => ({ node: name, method: "step" })) } as unknown as ExecutionGraph;
+      const drawn = canvasLayout({ ...input, graph, components: [] });
+      const at = new Map(drawn.nodes.map((item) => [item.id, item]));
+      return { at, lines: drawn.edges.filter((edge) => edge.kind === "reads"),
+        written: (name: string) => (at.get(name)!.keyPins ?? []).filter((pin) => pin.writes) };
+    };
+    const lineTo = (lines: CanvasEdge[], reader: string) => lines.find((edge) => edge.target === reader)!;
+    const both = (reader: string) => [read(reader, "load", "image"), read(reader, "load", "mask")];
+
+    it("are one pin and one line, which splits off to each of the steps reading them", () => {
+      const { lines, written } = drawnOf(["load", "a", "b", "c", "d"], [], [...both("b"), ...both("d"), ...both("c"), read("a", "load", "image")]);
+      expect(written("load").map((pin) => [pin.keys.join(", "), pin.with]).sort()).toEqual([["image, mask", "b, c, d"], ["image", "a"]]);
+      const [b, c, d] = ["b", "c", "d"].map((reader) => lineTo(lines, reader).route!);
+      // Down one track, each leaving it at its step; the nearest first.
+      expect(sharedLength(b!, d!)).toBeGreaterThan(50);
+      expect(sharedLength(c!, d!)).toBeGreaterThan(sharedLength(b!, d!));
+      // The reader of fewer keys has a line of its own, on none of the others.
+      const a = lineTo(lines, "a");
+      expect(a.bundle).toBeUndefined();
+      for (const other of [b!, c!, d!]) expect(overlaps([a.route!, other])).toBe(0);
+    });
+
+    it("run together to hooks round one another too, then each into its own", () => {
+      const { at, lines, written } = drawnOf(["load"], ["outer", "middle", "inner"], ["outer", "middle", "inner"].flatMap(both));
+      expect(written("load")).toEqual([expect.objectContaining({ keys: ["image", "mask"], with: "inner, middle, outer" })]);
+      for (const hook of ["outer", "middle", "inner"]) {
+        const box = at.get(hook)!;
+        expect(lineTo(lines, hook).route!.at(-1)!.y).toBeCloseTo(box.y + box.height - FOOT);
+      }
+      const [outer, middle] = [lineTo(lines, "outer").route!, lineTo(lines, "middle").route!];
+      expect(sharedLength(outer, middle)).toBeGreaterThan(LINE_GAP * 2);
+      expect(crossings(lines.map((edge) => edge.route!))).toBe(0);
+    });
+
+    it("are one line still when a step, the innermost hook and an outer one read them", () => {
+      const { lines, written } = drawnOf(["load", "a", "b"], ["outer", "middle", "inner"], ["a", "b", "inner", "outer"].flatMap(both));
+      expect(written("load")).toEqual([expect.objectContaining({ with: "a, b, inner, outer" })]);
+      const [b, inner, outer] = ["b", "inner", "outer"].map((reader) => lineTo(lines, reader).route!);
+      for (const [one, other] of [[b!, inner!], [inner!, outer!]] as const) expect(sharedLength(one, other)).toBeGreaterThan(50);
+      expect(crossings(lines.map((edge) => edge.route!))).toBe(0);
+    });
+
+    it("draw what they share once, and a line pointed at alone all of it", () => {
+      const { lines } = drawnOf(["load", "a", "b", "c"], [], [...both("b"), ...both("c")]);
+      const wires = new Map(lines.map((edge) => [edge.id, { points: edge.route!, pinched: false }]));
+      const [first, second] = lines as [CanvasEdge, CanvasEdge];
+      const shared = sharedLength(first.route!, second.route!);
+      expect(drawnBefore(lines, wires, () => "not")).toEqual(new Map([[second.id, shared]]));
+      expect(overlaps([first.route!, routeAfter(second.route!, shared)])).toBe(0);
+      expect(drawnBefore(lines, wires, (id) => id).size).toBe(0);
     });
   });
 

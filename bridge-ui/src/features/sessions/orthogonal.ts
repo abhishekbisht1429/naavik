@@ -15,6 +15,9 @@
  *    spread apart across the free width of their corridor (`spacing` apart
  *    where there is room), in the order that keeps them from crossing.
  *
+ * Wires of one `bundle` are one line until they part: they may lie on each
+ * other, and what they share is moved as one.
+ *
  * A route that cannot avoid a violation is the one with the fewest, and is
  * reported `pinched`. */
 
@@ -46,6 +49,8 @@ export interface Wire {
   outOf: string[];
   /** The frames round its target and not its source: crossed once, inward. */
   into: string[];
+  /** The wires it may run on, out of the same pin: parts of one line. */
+  bundle?: string;
 }
 
 /** The frames a wire between two ends crosses: those round one of them and not the other. A pin on a
@@ -64,6 +69,8 @@ export interface RouterInput {
   wires: Wire[];
   /** Routes already drawn: kept off, and crossed as little as may be. */
   placed?: Point[][];
+  /** Those of them that are of a bundle: its wires may run on them. */
+  parts?: { bundle: string; points: Point[] }[];
   margin?: number;
   spacing?: number;
 }
@@ -257,7 +264,8 @@ function lines(edges: number[], padded: number[], through: number[], exact: numb
   return [...new Set([...rounded, ...exact])].sort((a, b) => a - b);
 }
 
-function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], margin: number, spacing: number, region: number): RoutedWire | null {
+function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], own: Point[][], margin: number, spacing: number,
+  region: number): RoutedWire | null {
   const out = VECTOR[wire.from.side];
   const back = VECTOR[wire.to.side];
   const start = { x: wire.from.x + out.x * STUB, y: wire.from.y + out.y * STUB };
@@ -278,10 +286,14 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
     : run.at >= left && run.at <= right && run.to >= top && run.from <= bottom));
   const besideX = nearRuns.filter((run) => !run.horizontal).flatMap((run) => [run.at - spacing, run.at + spacing]);
   const besideY = nearRuns.filter((run) => run.horizontal).flatMap((run) => [run.at - spacing, run.at + spacing]);
+  // The lines of its bundle, where it may go along: on them it costs its length alone (they are there already).
+  const ownRuns = own.flatMap(runsOf);
+  const onOwn = (horizontal: boolean, at: number, from: number, to: number) => ownRuns.some((run) =>
+    run.horizontal === horizontal && Math.abs(run.at - at) < 0.5 && run.from <= from + 0.5 && run.to >= to - 0.5);
   const xs = lines([...nearCards.flatMap((c) => [c.x, c.x + c.width]), ...nearWalls.flatMap((f) => [f.x, f.x + f.width]), start.x, goal.x],
-    nearCards.flatMap((c) => [c.x - margin, c.x + c.width + margin]), besideX, [start.x, goal.x], left, right);
+    nearCards.flatMap((c) => [c.x - margin, c.x + c.width + margin]), [...besideX, ...own.flat().map((point) => point.x)], [start.x, goal.x], left, right);
   const ys = lines([...nearCards.flatMap((c) => [c.y, c.y + c.height]), ...nearWalls.flatMap((f) => [f.y, f.y + f.height]), start.y, goal.y],
-    nearCards.flatMap((c) => [c.y - margin, c.y + c.height + margin]), besideY, [start.y, goal.y], top, bottom);
+    nearCards.flatMap((c) => [c.y - margin, c.y + c.height + margin]), [...besideY, ...own.flat().map((point) => point.y)], [start.y, goal.y], top, bottom);
   const [nx, ny] = [xs.length, ys.length];
   const ix = (value: number) => xs.indexOf(value);
   const iy = (value: number) => ys.indexOf(value);
@@ -293,7 +305,10 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
   const placedVertical = nearRuns.filter((run) => !run.horizontal).sort(byAt);
   const lineCost = (p: Point, q: Point, someCards = nearCards, someWalls = nearWalls): number => {
     const length = Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
-    let cost = length + segmentViolations(p, q, wire, someCards, someWalls) * VIOLATION;
+    const broken = segmentViolations(p, q, wire, someCards, someWalls) * VIOLATION;
+    if (ownRuns.length && !broken && onOwn(Math.abs(p.y - q.y) < 0.5, Math.abs(p.y - q.y) < 0.5 ? p.y : p.x,
+      Math.abs(p.y - q.y) < 0.5 ? Math.min(p.x, q.x) : Math.min(p.y, q.y), Math.abs(p.y - q.y) < 0.5 ? Math.max(p.x, q.x) : Math.max(p.y, q.y))) return length;
+    let cost = length + broken;
     for (const card of someCards) cost += lengthInside(p, q, card, margin) * MARGIN_COST;
     for (const wall of someWalls) cost += alongEdges(p, q, wall, FRAME_MARGIN) * MARGIN_COST;
     for (const frame of crossed) cost += lengthInside(p, q, frame, 0) * INSIDE_COST;
@@ -401,21 +416,26 @@ export function routeWires(input: RouterInput): Map<string, RoutedWire> {
   const margin = input.margin ?? 18;
   const spacing = input.spacing ?? LINE_GAP;
   const placed = (input.placed ?? []).flatMap(runsOf);
+  const laid: { bundle?: string; points: Point[] }[] = [...(input.parts ?? [])];
   const routed = new Map<string, RoutedWire>();
   for (const wire of input.wires) {
     const cards = cardsFor(wire, input.cards);
+    const ofItsBundle = (item: { bundle?: string }) => item.bundle !== undefined && item.bundle === wire.bundle;
+    const others = [...placed, ...laid.filter((item) => !ofItsBundle(item)).flatMap((item) => runsOf(item.points))];
+    const own = laid.filter(ofItsBundle).map((item) => item.points);
     // Near its ends first; the whole canvas when that finds no clear way.
-    let found = routeOne(wire, cards, input.frames, placed, margin, spacing, 160);
+    let found = routeOne(wire, cards, input.frames, others, own, margin, spacing, 160);
     if (!found || found.pinched) {
-      const wide = routeOne(wire, cards, input.frames, placed, margin, spacing, 1e5);
+      const wide = routeOne(wire, cards, input.frames, others, own, margin, spacing, 1e5);
       if (wide && (!found || !wide.pinched)) found = wide;
     }
     const result = found ?? { points: simplify([wire.from, wire.to]), pinched: true };
     routed.set(wire.id, result);
-    placed.push(...runsOf(result.points));
+    laid.push({ bundle: wire.bundle, points: result.points });
   }
   const all = [...(input.placed ?? []).map((points) => ({ points, movable: false })),
-    ...[...routed.values()].map((item) => ({ points: item.points, movable: true }))];
+    ...(input.parts ?? []).map((part) => ({ ...part, movable: false })),
+    ...input.wires.map(({ id, bundle }) => ({ points: routed.get(id)!.points, movable: true, bundle }))];
   // Spread apart, a bundle may come near another: again, the two together.
   for (let pass = 0; pass < 3; pass += 1) nudge(all, [...input.cards, ...input.frames], spacing);
   return routed;
@@ -426,8 +446,8 @@ export function routeWires(input: RouterInput): Map<string, RoutedWire> {
  * `spacing` apart where there is room, closer where not, never on one line;
  * ordered by which way each goes at its ends, so that they do not cross.
  * Only `movable` routes move (in place); a route's first and last runs, at
- * its pins, never do. */
-export function nudge(routes: { points: Point[]; movable: boolean }[], walls: Rect[], spacing: number): void {
+ * its pins, never do. Runs of one `bundle` on one line stay on it: one run. */
+export function nudge(routes: { points: Point[]; movable: boolean; bundle?: string }[], walls: Rect[], spacing: number): void {
   for (const horizontal of [false, true]) {
     const along = (p: Point) => (horizontal ? p.x : p.y);
     const across = (p: Point) => (horizontal ? p.y : p.x);
@@ -475,7 +495,14 @@ export function nudge(routes: { points: Point[]; movable: boolean }[], walls: Re
           if (edge > highest + 0.5) high = Math.min(high, edge);
         }
       }
-      const ordered = [...group].sort((a, b) => a.key - b.key || a.route - b.route);
+      // What a bundle shares takes one place: a run's that stays where it is, else its first's, the others moved with it.
+      const sameRun = (a: Segment, b: Segment) => routes[a.route]!.bundle !== undefined && routes[a.route]!.bundle === routes[b.route]!.bundle
+        && Math.abs(a.at - b.at) < 0.5;
+      const ordered = [...group].sort((a, b) => Number(a.movable) - Number(b.movable) || a.key - b.key || a.route - b.route)
+        .filter((member, at, all) => !all.slice(0, at).some((other) => sameRun(member, other)))
+        .sort((a, b) => a.key - b.key || a.route - b.route);
+      if (ordered.length < 2) continue;
+      const alike = new Map(ordered.map((member) => [member, group.filter((other) => other === member || sameRun(member, other))]));
       const fixed = ordered.filter((member) => !member.movable).map((member) => member.at);
       const room = Math.min(high - low, 1e6);
       const gap = Math.min(spacing, room / (ordered.length + 1));
@@ -507,9 +534,11 @@ export function nudge(routes: { points: Point[]; movable: boolean }[], walls: Re
       }
       ordered.forEach((member, at) => {
         if (!member.movable) return;
-        const points = routes[member.route]!.points;
-        for (const index of [member.index, member.index + 1]) {
-          points[index] = horizontal ? { ...points[index]!, y: positions[at]! } : { ...points[index]!, x: positions[at]! };
+        for (const { route, index: first } of alike.get(member)!) {
+          const points = routes[route]!.points;
+          for (const index of [first, first + 1]) {
+            points[index] = horizontal ? { ...points[index]!, y: positions[at]! } : { ...points[index]!, x: positions[at]! };
+          }
         }
       });
     }
@@ -522,6 +551,8 @@ export interface LaidRoute {
   id: string;
   laid: Point[];
   moved: Point[];
+  /** As its wire's (`Wire`). */
+  bundle?: string;
 }
 
 const sideLeaving = (a: Point, b: Point): PinSide =>
@@ -553,19 +584,22 @@ export function rerouteMoved(routes: LaidRoute[], cards: Rect[], movedCards: Set
     else again.push(route);
   }
   if (again.length === 0) return drawn;
-  const wires: Wire[] = [...again].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ id, laid, moved }) => {
+  const wires: Wire[] = [...again].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ id, laid, moved, bundle }) => {
     const [source, target] = [laid[0]!.anchor ?? "", laid.at(-1)!.anchor ?? ""];
     const leaving = sideLeaving(laid[0]!, laid[1]!);
     const arriving = sideLeaving(laid.at(-2)!, laid.at(-1)!);
     const entered: PinSide = ({ right: "left", left: "right", bottom: "top", top: "bottom" } as const)[arriving];
     return {
       id,
+      bundle,
       from: { x: moved[0]!.x, y: moved[0]!.y, side: leaving, node: source },
       to: { x: moved.at(-1)!.x, y: moved.at(-1)!.y, side: entered, node: target },
       ...framesCrossed({ node: source, side: leaving }, { node: target, side: entered }, frames, framesRound),
     };
   });
-  const routed = routeWires({ cards, frames, wires, placed: [...placed, ...[...drawn.values()].map((item) => item.points)] });
+  const parts = routes.flatMap(({ id, bundle }) => (bundle && drawn.has(id) ? [{ bundle, points: drawn.get(id)!.points }] : []));
+  const single = routes.flatMap(({ id, bundle }) => (!bundle && drawn.has(id) ? [drawn.get(id)!.points] : []));
+  const routed = routeWires({ cards, frames, wires, placed: [...placed, ...single], parts });
   for (const [id, item] of routed) drawn.set(id, item);
   return drawn;
 }

@@ -181,6 +181,37 @@ export function overlaps(routes: Point[][]): number {
   return count;
 }
 
+// -- a line split off to several ends --------------------------------------------------------
+
+/** How far two routes run on one line from where both start. */
+export function sharedLength(a: Point[], b: Point[]): number {
+  const same = (p: Point, q: Point) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5;
+  if (!a.length || !b.length || !same(a[0]!, b[0]!)) return 0;
+  let [here, i, j, length] = [a[0]!, 1, 1, 0];
+  while (i < a.length && j < b.length) {
+    const [p, q] = [a[i]!, b[j]!];
+    const [toP, toQ] = [Math.hypot(p.x - here.x, p.y - here.y), Math.hypot(q.x - here.x, q.y - here.y)];
+    if (toP < 0.5) { i += 1; continue; }
+    if (toQ < 0.5) { j += 1; continue; }
+    if (Math.abs((p.x - here.x) / toP - (q.x - here.x) / toQ) > 0.01 || Math.abs((p.y - here.y) / toP - (q.y - here.y) / toQ) > 0.01) break;
+    here = toP < toQ ? p : q;
+    length += Math.min(toP, toQ);
+  }
+  return length;
+}
+
+/** `route` from `length` along it on. */
+export function routeAfter(route: Point[], length: number): Point[] {
+  let left = length;
+  for (let at = 1; at < route.length; at += 1) {
+    const [from, to] = [route[at - 1]!, route[at]!];
+    const run = Math.hypot(to.x - from.x, to.y - from.y);
+    if (left < run) return [{ x: from.x + ((to.x - from.x) * left) / run, y: from.y + ((to.y - from.y) * left) / run }, ...route.slice(at)];
+    left -= run;
+  }
+  return route.slice(-1);
+}
+
 // -- the routing -----------------------------------------------------------------------------
 
 type Side = "top" | "bottom" | "left" | "right";

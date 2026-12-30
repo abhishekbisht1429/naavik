@@ -500,12 +500,13 @@ steps, in the middle of the one around it), each tier's frames in a
 band naming the tier (a before bar and an after bar each). Relations run
 between pins: what a component needs, into a pin on a step's (or a hook's
 before bar's) left or a resource's top, coloured by how it is filled; the
-keys passed on, one line per writer and reader from a write pin at the
+keys passed on, one line per writer and set of keys, split off to each
+reader of just those (a dot at each split), from a write pin at the
 writer's bottom (a hook's before bar) to a read pin on the reader's top (a
 hook's after bar), its keys on hover and all of them on a click; what a
 component brings along, while you point at it. **Legend** says what each
 line's look means; pointing at a node or a line makes its lines glow. No
-two lines run along one line, and crossings are kept to as few as the
+two lines run along one line (but the parts of one that splits), and crossings are kept to as few as the
 layout allows. The canvas is always editable: Insert, wiring, roles and
 Delete are there as it opens, each change waiting in **Changes**.
 Panels, and the components in them, can be dragged, and the iteration as one

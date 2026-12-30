@@ -42,7 +42,7 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { IssueList, IssueStatusIcon, type IssueStatusProps } from "./IssueStatus";
 import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { type LaidRoute, type RoutedWire, stretched } from "./orthogonal";
-import type { Point } from "./routes";
+import { type Point, routeAfter, sharedLength } from "./routes";
 import { useRoutes } from "./useRoutes";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side, RUN_ORDER } from "./canvas";
@@ -625,7 +625,9 @@ function Label({ x, y, text, colour, faded, centred = false }: Style & { x: numb
   );
 }
 
-type RouteData = Style & { points: Point[]; pinched?: boolean };
+type RouteData = Style & { points: Point[]; pinched?: boolean; split?: Point };
+/** How far before its split a line's own part starts: the corner it turns there. */
+const SPLIT_LEAD = 6;
 
 /** A path through its points, its corners rounded. */
 function rounded(points: Point[], radius = 6): string {
@@ -645,12 +647,14 @@ function rounded(points: Point[], radius = 6): string {
 
 /** An edge on a route of its own (`routes`); its label over its longest run across. */
 function RouteEdge({ id, data, label, markerEnd, style }: EdgeProps<Edge<RouteData>>) {
-  const { points, colour, faded } = data!;
+  const { points, colour, faded, split } = data!;
   const across = points.slice(1).map((point, at) => [points[at]!, point] as const).filter(([a, b]) => Math.abs(a.y - b.y) < 0.5);
   const longest = across.sort(([a, b], [c, d]) => Math.abs(d.x - c.x) - Math.abs(b.x - a.x))[0];
   return (
     <>
       <Line id={id} path={rounded(points)} markerEnd={markerEnd} style={style} data={data!} />
+      {split && <circle className="keys-split" cx={split.x} cy={split.y} r={3.5} fill={colour} opacity={style?.opacity}
+        style={{ pointerEvents: "none" }} />}
       {label && longest && (
         <Label x={Math.min(longest[0].x, longest[1].x) + 6} y={longest[0].y - 9} text={label} colour={colour} faded={faded} />
       )}
@@ -690,15 +694,34 @@ function clearOfPins(points: Point[], size: number): Point[] {
   return points.length < 2 ? points : [back(points[0]!, points[1]!), ...points.slice(1, -1), back(points.at(-1)!, points.at(-2)!)];
 }
 
-/** An edge drawn; a "needs" edge runs from what is needed into its consumer's pin. */
-function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWire | undefined): Edge {
+/** Each of `lines` in a bundle -> how far along its route another, drawn as it is (`like`), already draws it: from
+ * there on it is its own. */
+export function drawnBefore(lines: CanvasEdge[], wires: ReadonlyMap<string, RoutedWire>, like: (id: string) => string): Map<string, number> {
+  const found = new Map<string, number>();
+  const drawn = new Map<string, Point[][]>();
+  for (const line of lines) {
+    const wire = wires.get(line.id);
+    if (!line.bundle || !wire || wire.pinched) continue;
+    const key = `${like(line.id)} ${line.bundle}`;
+    const before = drawn.get(key) ?? [];
+    if (before.length) found.set(line.id, Math.max(...before.map((points) => sharedLength(points, wire.points))));
+    drawn.set(key, [...before, wire.points]);
+  }
+  return found;
+}
+
+/** An edge drawn; a "needs" edge runs from what is needed into its consumer's pin. `before`: how much of it another
+ * line of its bundle draws (none: all of it is its own). */
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWire | undefined, before?: number): Edge {
   const needs = edge.kind === "requires";
   const colour = needs ? NEEDS_COLOUR : EDGE_COLOURS[edge.kind];
   // Routed from what needs; drawn from what is needed into the pin.
   const points = placed ? (needs ? clearOfPins([...placed.points].reverse(), PIN_SIZE)
-    : edge.kind === "reads" ? clearOfPins(placed.points, KEY_PIN) : placed.points) : undefined;
+    : edge.kind === "reads" ? routeAfter(clearOfPins(placed.points, KEY_PIN), Math.max(0, (before ?? 0) - SPLIT_LEAD - KEY_PIN / 2 - 2))
+      : placed.points) : undefined;
+  const split = before && placed ? routeAfter(placed.points, before)[0] : undefined;
   const pinched = placed?.pinched ?? false;
-  const route = points ? { points, colour: pinched ? PINCHED_COLOUR : colour, faded, lit, pinched } : undefined;
+  const route = points ? { points, colour: pinched ? PINCHED_COLOUR : colour, faded, lit, pinched, split } : undefined;
   const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];
   return {
     id: edge.id,
@@ -710,7 +733,7 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWi
     data: route ?? { colour, faded, lit, labelColour: colour },
     zIndex: lit ? 2000 : 1000,
     // A key line's keys while pointed at (all of them, on a click, when many).
-    label: edge.keys ? (lit ? keysSummary(edge.keys) : undefined) : edge.label,
+    label: edge.keys ? (lit && before === undefined ? keysSummary(edge.keys) : undefined) : edge.label,
     ...(edge.keys ? { className: "keys-line" } : {}),
     labelShowBg: true,
     labelBgPadding: [4, 2],
@@ -1086,7 +1109,9 @@ export default function SessionCanvas({
   // What is pointed at: its edges, and the nodes at their ends.
   const lit = useMemo(() => {
     if (!focus) return null;
-    const chosen = visible.filter((edge) => ("edge" in focus ? edge.id === focus.edge : edge.source === focus.node || edge.target === focus.node));
+    // A line: every end it splits off to.
+    const bundle = "edge" in focus ? visible.find((edge) => edge.id === focus.edge)?.bundle : undefined;
+    const chosen = visible.filter((edge) => ("edge" in focus ? edge.id === focus.edge || (bundle !== undefined && edge.bundle === bundle) : edge.source === focus.node || edge.target === focus.node));
     const ends = new Set(chosen.flatMap((edge) => [edge.source, edge.target]));
     if ("node" in focus) ends.add(focus.node);
     return { edges: new Set(chosen.map((edge) => edge.id)), nodes: ends };
@@ -1128,7 +1153,7 @@ export default function SessionCanvas({
     const round = Object.fromEntries(here.map((node) => [node.id, framesRound(node.id)]));
     // Each line's route as laid out, and moved with what it joins.
     const laid = (lines: CanvasEdge[]): LaidRoute[] =>
-      lines.filter((edge) => edge.route).map((edge) => ({ id: edge.id, laid: edge.route!, moved: edge.route!.map(follow) }));
+      lines.filter((edge) => edge.route).map((edge) => ({ id: edge.id, laid: edge.route!, moved: edge.route!.map(follow), bundle: edge.bundle }));
     return { shapes: { cards, frames, moved, round }, laid };
   }, [nodes, basis]);
   // The lines always shown keep their routes whatever is pointed at; those shown only while a card is pointed at
@@ -1156,15 +1181,19 @@ export default function SessionCanvas({
     }));
   }, [nodes, shown, under, over, visible]);
   // An edge drawn as before stays the same object, so that only those that changed are drawn again.
-  const drawnEdges = useRef(new Map<string, { of: CanvasEdge; wire: RoutedWire | undefined; lit: boolean; faded: boolean; edge: Edge }>());
-  const lines = useMemo(() => visible.map((of) => {
-    const [wire, isLit, faded] = [wires.get(of.id), lit?.edges.has(of.id) ?? false, lit !== null && !lit.edges.has(of.id)];
-    const before = drawnEdges.current.get(of.id);
-    if (before && before.of === of && before.wire === wire && before.lit === isLit && before.faded === faded) return before.edge;
-    const edge = edgeOf(of, isLit, faded, wire);
-    drawnEdges.current.set(of.id, { of, wire, lit: isLit, faded, edge });
-    return edge;
-  }), [visible, lit, wires]);
+  const drawnEdges = useRef(new Map<string, { of: CanvasEdge; wire: RoutedWire | undefined; lit: boolean; faded: boolean; shared?: number; edge: Edge }>());
+  const lines = useMemo(() => {
+    const sharedOf = drawnBefore(visible, wires, (id) => (lit?.edges.has(id) ? "lit" : "not"));
+    return visible.map((of) => {
+      const [wire, isLit, faded] = [wires.get(of.id), lit?.edges.has(of.id) ?? false, lit !== null && !lit.edges.has(of.id)];
+      const shared = sharedOf.get(of.id);
+      const before = drawnEdges.current.get(of.id);
+      if (before && before.of === of && before.wire === wire && before.lit === isLit && before.faded === faded && before.shared === shared) return before.edge;
+      const edge = edgeOf(of, isLit, faded, wire, shared);
+      drawnEdges.current.set(of.id, { of, wire, lit: isLit, faded, shared, edge });
+      return edge;
+    });
+  }, [visible, lit, wires]);
   // A drop only where it fits: an output onto an input pin of its category, of another component.
   const ends = (connection: Connection | Edge) => {
     const outFirst = connection.sourceHandle === OUT;
@@ -1315,7 +1344,7 @@ export default function SessionCanvas({
         </RunOrderContext.Provider>
       </div>
       {keysOf && (
-        <Modal opened onClose={() => setKeysOf(null)} title={`${keysOf.source} passes on to ${keysOf.target}`}>
+        <Modal opened onClose={() => setKeysOf(null)} title={`${keysOf.source} passes on to ${edges.filter((edge) => edge === keysOf || (keysOf.bundle && edge.bundle === keysOf.bundle)).map((edge) => edge.target).join(", ")}`}>
           <List size="sm" ff="monospace" aria-label="Keys passed on">
             {keysOf.keys!.map((key) => <List.Item key={key}>{key}</List.Item>)}
           </List>

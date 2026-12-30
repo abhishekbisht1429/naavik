@@ -444,8 +444,9 @@ apply yet, a value still to be filled in, say):
   is kept per session until **Reset layout**.
 - Pointed at or focused, a pin says what it is: a needs pin its dependency,
   category, what it is for and what fills it; a spare output what its component
-  provides; an output which dependency of which component it fills; a key pin the keys it reads or writes and the component at the
-  other end.
+  provides; an output which dependency of which component it fills; a key pin the keys it reads or writes and the components at the
+  other end. The readers of the same keys share one pin and one line, which
+  splits off to each (a dot marks where).
 - Each dependency a component declares is a **needs pin** (above); what it
   provides is dragged from its spare output, the hollow circle with a plus
   after its outputs. A pin says how it is filled: wired here,

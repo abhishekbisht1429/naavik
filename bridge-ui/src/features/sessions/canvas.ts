@@ -22,7 +22,7 @@
 import dagre from "@dagrejs/dagre";
 
 import type { Model } from "../../api/models";
-import { endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
+import { bundled, byBundle, endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
 import { framesCrossed, type Rect, routeWires, type Wire } from "./orthogonal";
 import { type FlankSide, gapFor, LINE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
 import { addressOf, componentAt, type ConfigNode, nodeAt, type Path, type Problem, type SessionComponent } from "../configs/session";
@@ -97,7 +97,7 @@ export interface CanvasNode {
   outPoints?: { to?: { consumer: string; pin: string }; side: Side; x: number; y: number }[];
   /** How tall a hook frame's before tab is (`FRAME_HEAD` when none). */
   head?: number;
-  /** Its key pins, where they are in it: the keys it writes (`writes`) to one reader (`with`), or reads
+  /** Its key pins, where they are in it: the keys it writes (`writes`) to the readers of just those (`with`), or reads
    * from one writer; with no `with`, the keys it writes that nothing reads, or (`missing`) a key it
    * reads that nothing writes. */
   keyPins?: { x: number; y: number; writes: boolean; keys: string[]; with?: string; missing?: boolean }[];
@@ -141,6 +141,8 @@ export interface CanvasEdge {
   label?: string;
   /** The keys a "reads" line passes on (from its writer to its reader). */
   keys?: string[];
+  /** The lines of the same keys from one writer: one line, split off to each reader. */
+  bundle?: string;
   /** Its own path, apart from every other routed edge (see `routes`). */
   route?: Point[];
   /** Drawn only when asked for. */
@@ -634,6 +636,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     if (!found.keys.includes(edge.asked)) found.keys.push(edge.asked);
     pairs.set(pair(edge.target, edge.source), found);
   }
+  const passed = bundled([...pairs.values()]);
   // Rows, top to bottom: the hooks' before bars (outermost first), the steps, their after bars.
   const hooksCount = iterationHooks.length;
   const rows: Rows = {
@@ -645,13 +648,13 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   // One to or from a hook that is not the innermost goes round the frames inside that hook: on no track beside the steps.
   const innermost = iterationHooks.at(-1);
   const goesRound = (line: KeyPair) => [line.writer, line.reader].some((name) => name !== innermost && iterationHooks.includes(name));
-  const roundLines = keyLines([...pairs.values()].filter(goesRound), rows).map((line): KeyLine => ({ ...line, track: null }));
-  const lines = [...keyLines([...pairs.values()].filter((line) => !goesRound(line)), rows), ...roundLines];
+  const roundLines = keyLines(passed.filter(goesRound), rows).map((line): KeyLine => ({ ...line, track: null }));
+  const lines = [...keyLines(passed.filter((line) => !goesRound(line)), rows), ...roundLines];
   const leaving = endsAt(lines, "writer");
   const reaching = endsAt(lines, "reader");
   const tracksCount = Math.max(0, ...lines.map((line) => (line.track ?? -1) + 1));
   // Each gap between steps holds what leaves the one above and reaches the one below, a level each.
-  const levels = (name: string | undefined) => (name ? (leaving.get(name)?.length ?? 0) : 0);
+  const levels = (name: string | undefined) => byBundle(name ? leaving.get(name) ?? [] : []).length;
   const arriving = (name: string | undefined) => (name ? (reaching.get(name)?.length ?? 0) : 0);
   const gapHeights = steps.slice(1).map((name, at) => Math.max(STEP_GAP, 24 + KEY_LEVEL * (levels(steps[at]) + arriving(name))));
   // Room above the first step and under the last for the lines of the innermost hook.
@@ -780,13 +783,14 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   for (const name of inIteration) {
     if (!shown.has(name)) continue;
     const box = shown.get(name)!;
-    const out = leaving.get(name) ?? [];
+    const out = byBundle(leaving.get(name) ?? []);
     const spare = unread(name);
     const outXs = pinSpan(out.length + (spare.length ? 1 : 0));
-    out.forEach((line, at) => {
+    out.forEach((bundle, at) => {
       const pin = { x: outXs[at]!, y: writeY(name), anchor: name };
-      start.set(line, [pin, { x: pin.x, y: pin.y + KEY_LEVEL * (out.length - at), anchor: name }]);
-      addPin(name, { x: pin.x - box.x, y: pin.y - box.y, writes: true, keys: line.keys, with: line.reader });
+      for (const line of bundle) start.set(line, [pin, { x: pin.x, y: pin.y + KEY_LEVEL * (out.length - at), anchor: name }]);
+      const readers = [...bundle].sort((a, b) => a.to - b.to).map((line) => line.reader);
+      addPin(name, { x: pin.x - box.x, y: pin.y - box.y, writes: true, keys: bundle[0]!.keys, with: readers.join(", ") });
     });
     if (spare.length) addPin(name, { x: outXs.at(-1)! - box.x, y: writeY(name) - box.y, writes: true, keys: spare });
     const into = reaching.get(name) ?? [];
@@ -811,7 +815,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       : [pin, leave, ...[leave.y, arrive.y].map((y) => ({ x: stepsRight + TRACK_START + line.track! * TRACK_GAP, y, anchor: iteration })), arrive, end];
     edges.push({
       id: `reads-${line.writer}-${line.reader}`, source: line.writer, target: line.reader, kind: "reads",
-      from: "bottom", to: "top", keys: line.keys, route, onRequest: false,
+      from: "bottom", to: "top", keys: line.keys, bundle: line.bundle, route, onRequest: false,
     });
   }
   // One to or from a hook that is not the innermost: round the frames inside it, through none of their bars.
@@ -822,17 +826,18 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const routedKeys = routeWires({
       cards: routing.cards,
       frames: routing.frames,
-      placed: edges.flatMap((edge) => (edge.route ? [edge.route] : [])),
+      placed: edges.flatMap((edge) => (edge.route && !edge.bundle ? [edge.route] : [])),
+      parts: edges.flatMap((edge) => (edge.route && edge.bundle ? [{ bundle: edge.bundle, points: edge.route }] : [])),
       wires: roundable.map((line) => {
         const from = { ...start.get(line)![0]!, side: "bottom" as const, node: line.writer };
         const to = { ...finish.get(line)![1]!, side: "top" as const, node: line.reader };
-        return { id: idOfLine(line), from, to, ...framesCrossed(from, to, routing.frames, routing.framesRound) };
+        return { id: idOfLine(line), bundle: line.bundle, from, to, ...framesCrossed(from, to, routing.frames, routing.framesRound) };
       }),
     });
     for (const line of roundable) {
       const points = routedKeys.get(idOfLine(line))!.points;
       const around = [line.writer, line.reader].filter((name) => wrapperAt.has(name)).sort((a, b) => depthOf(a) - depthOf(b))[0];
-      edges.push({ id: idOfLine(line), source: line.writer, target: line.reader, kind: "reads", from: "bottom", to: "top", keys: line.keys,
+      edges.push({ id: idOfLine(line), source: line.writer, target: line.reader, kind: "reads", from: "bottom", to: "top", keys: line.keys, bundle: line.bundle,
         route: points.map((point, at) => ({ x: point.x, y: point.y, anchor: at === 0 ? line.writer : at === points.length - 1 ? line.reader : around })),
         onRequest: false });
     }
