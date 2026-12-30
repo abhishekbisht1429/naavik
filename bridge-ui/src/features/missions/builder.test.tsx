@@ -201,6 +201,15 @@ test("Advanced: each part asked in words and written into the mission, its probl
   await waitFor(() => expect(last().python_packages).toEqual({ requirements_file: "requirements/hpc.txt" }));
   fireEvent.change(requirements, { target: { value: "" } });
   await waitFor(() => expect(last()).not.toHaveProperty("python_packages"));
+
+  // A torch build and its file: part of the mission once both are there.
+  const packages = await part("Python packages");
+  fireEvent.click(packages.getByRole("button", { name: "Add torch build" }));
+  fireEvent.change(packages.getByLabelText("Torch build 1"), { target: { value: "cu126" } });
+  fireEvent.change(packages.getByLabelText("Requirements file of torch build 1"), { target: { value: "requirements/cu126.txt" } });
+  await waitFor(() => expect(last().python_packages).toEqual({ torch_builds: { cu126: "requirements/cu126.txt" } }));
+  fireEvent.click(packages.getByRole("button", { name: "Remove torch build 1" }));
+  await waitFor(() => expect(last()).not.toHaveProperty("python_packages"));
 }, 15_000);
 
 test("Advanced: a key its fields do not show (an earlier name) is shown as YAML, not hidden", async () => {

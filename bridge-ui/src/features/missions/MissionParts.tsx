@@ -7,7 +7,7 @@
  * preview's to say. */
 
 import {
-  Accordion, ActionIcon, Fieldset, Group, MultiSelect, NumberInput, Select, Stack, TagsInput, Text, TextInput,
+  Accordion, ActionIcon, Button, Fieldset, Group, MultiSelect, NumberInput, Select, Stack, TagsInput, Text, TextInput,
   Textarea, Tooltip,
 } from "@mantine/core";
 import { lazy, Suspense, useState } from "react";
@@ -459,6 +459,7 @@ function PythonPackagesFields({ mission, change }: { mission: Mission; change: C
             }}
           />
         </Group>
+        <TorchBuilds builds={packages.torch_builds} onChange={(value) => set("torch_builds", value)} />
         <TagsInput
           size="xs"
           label="Conda packages"
@@ -467,10 +468,43 @@ function PythonPackagesFields({ mission, change }: { mission: Mission; change: C
           value={conda}
           onChange={(value) => set("conda_packages", value.length ? value : undefined)}
         />
-        <OtherKeys mission={mission} section="python_packages" shown={["requirements_file", "python_version", "conda_packages"]}
+        <OtherKeys mission={mission} section="python_packages" shown={["requirements_file", "python_version", "conda_packages", "torch_builds"]}
           change={change} />
       </Stack>
     </Fieldset>
+  );
+}
+
+/** `python_packages.torch_builds`: the requirements file of the hosts that need each torch build. A row is part of the
+ * mission once both its values are there. */
+function TorchBuilds({ builds, onChange }: { builds: unknown; onChange: (value: Record<string, string> | undefined) => void }) {
+  const [rows, setRows] = useState(() => Object.entries((builds ?? {}) as Record<string, unknown>)
+    .map(([build, file]) => ({ build, file: String(file) })));
+  const update = (next: typeof rows) => {
+    setRows(next);
+    const complete = next.filter(({ build, file }) => build.trim() && file.trim());
+    onChange(complete.length ? Object.fromEntries(complete.map(({ build, file }) => [build.trim(), file.trim()])) : undefined);
+  };
+  return (
+    <Stack gap={4} role="group" aria-label="Torch builds">
+      {rows.map((row, index) => {
+        const edit = (change: Partial<typeof row>) => update(rows.map((item, i) => i === index ? { ...item, ...change } : item));
+        return (
+          <Group key={index} grow preventGrowOverflow={false} align="end">
+            <TextInput size="xs" label="Torch build" aria-label={`Torch build ${index + 1}`} placeholder="cu126" value={row.build}
+              onChange={(event) => edit({ build: event.currentTarget.value })} />
+            <TextInput size="xs" label="Its requirements file" aria-label={`Requirements file of torch build ${index + 1}`}
+              placeholder="requirements/missions-cu126.txt" value={row.file} onChange={(event) => edit({ file: event.currentTarget.value })} />
+            <Button size="xs" variant="subtle" color="gray" style={{ flexGrow: 0 }} aria-label={`Remove torch build ${index + 1}`}
+              onClick={() => update(rows.filter((_, i) => i !== index))}>Remove</Button>
+          </Group>
+        );
+      })}
+      <Group gap="xs">
+        <Button size="compact-xs" variant="subtle" onClick={() => setRows([...rows, { build: "", file: "" }])}>Add torch build</Button>
+        <Text size="xs" c="dimmed">for hosts whose GPUs need another build of torch, such as a V100</Text>
+      </Group>
+    </Stack>
   );
 }
 

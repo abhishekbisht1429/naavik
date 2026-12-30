@@ -273,6 +273,24 @@ test("the Python environment is chosen by kind, its build location kept, and sav
     value: { conda: { directory: "/d/e", conda_executable: "/opt/conda/bin/conda", build_on: "login_node" } } }] }));
 });
 
+test("a built environment's torch build is set and cleared; an existing one has none", async () => {
+  const posted = renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json({ ...HOST, entries: [
+      entry("python_environment", { is_set: true, value: { conda: { directory: "/d/e", torch_build: "cu126" } } })] }),
+    [`POST ${HOST_PATH}/plan`]: () => json({ file: HOST.file, sha256: "s1", diff: "x" }),
+  });
+  const environment = within(await screen.findByRole("group", { name: "Python environment" }));
+  const build = environment.getByLabelText<HTMLInputElement>("Torch build");
+  expect(build.value).toBe("cu126");
+  fireEvent.change(build, { target: { value: "cu130" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
+  await waitFor(() => expect(posted[0]?.body).toMatchObject({ changes: [{
+    path: "python_environment", value: { conda: { directory: "/d/e", torch_build: "cu130" } } }] }));
+  fireEvent.click(environment.getByRole("combobox", { name: "Python environment" }));
+  fireEvent.click(await screen.findByRole("option", { name: "An existing environment", hidden: true }));
+  expect(environment.queryByLabelText("Torch build")).toBeNull();
+});
+
 test("an existing environment needs its absolute path", async () => {
   renderAt("/hosts/box/settings", { [`GET ${HOST_PATH}`]: () => json(EDITABLE_HOST) });
   const environment = within(await screen.findByRole("group", { name: "Python environment" }));

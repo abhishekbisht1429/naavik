@@ -18,23 +18,27 @@ export interface EnvironmentDraft {
   path: string;
   directory: string;
   condaExecutable: string;
+  /** The torch build a built one gets (`cu126`); empty: the project's default. */
+  torchBuild: string;
   /** Where a built one is built, as the file says it (its own field changes it). */
   buildOn?: unknown;
 }
 
 export function environmentDraftOf(text: string): EnvironmentDraft | null {
-  const blank = { path: "", directory: "", condaExecutable: "" };
+  const blank = { path: "", directory: "", condaExecutable: "", torchBuild: "" };
   if (!text) return { kind: "venv", ...blank };
   try {
     const value = mappingOf(JSON.parse(text));
     const [kind, raw] = value && Object.keys(value).length === 1 ? Object.entries(value)[0]! : [null, null];
     const options = mappingOf(raw);
     if (!kind || !options || !ENVIRONMENT_KINDS.some((item) => item.value === kind)) return null;
-    const known = { existing: ["path"], venv: ["directory", "base_python", "build_on"], conda: ["directory", "conda_executable", "build_on"] }[kind]!;
+    const known = { existing: ["path"], venv: ["directory", "base_python", "build_on", "torch_build"],
+      conda: ["directory", "conda_executable", "build_on", "torch_build"] }[kind]!;
     if (Object.keys(options).some((key) => !known.includes(key))) return null;
     if (kind === "venv" && options.base_python !== "uv") return null;
     const textAt = (key: string) => typeof options[key] === "string" ? options[key] as string : "";
     return { kind, path: textAt("path"), directory: textAt("directory"), condaExecutable: textAt("conda_executable"),
+      torchBuild: textAt("torch_build"),
       ...(options.build_on !== undefined ? { buildOn: options.build_on } : {}) };
   } catch {
     return null;
@@ -47,6 +51,7 @@ export function environmentValueOf(draft: EnvironmentDraft): Record<string, unkn
   const built: Record<string, unknown> = { directory: draft.directory.trim() };
   if (draft.kind === "venv") built.base_python = "uv";
   if (draft.kind === "conda" && draft.condaExecutable.trim()) built.conda_executable = draft.condaExecutable.trim();
+  if (draft.torchBuild.trim()) built.torch_build = draft.torchBuild.trim();
   if (draft.buildOn !== undefined) built.build_on = draft.buildOn;
   return { [draft.kind]: built };
 }
@@ -218,6 +223,7 @@ export function valueOf(kind: FieldKind, text: string): unknown {
     if (draft.kind === "existing" && !draft.path.trim().startsWith("/")) throw new Error("enter the environment's absolute path");
     if (draft.kind !== "existing" && !draft.directory.trim().startsWith("/")) throw new Error("enter an absolute directory to build environments in");
     if (draft.condaExecutable.trim() && !draft.condaExecutable.trim().startsWith("/")) throw new Error("the conda executable is an absolute path");
+    if (draft.torchBuild.trim() && !/^[a-z][a-z0-9]*(\.[a-z0-9]+)*$/.test(draft.torchBuild.trim())) throw new Error("a torch build is written like cu126");
     return environmentValueOf(draft);
   }
   if (kind === "paths" || kind === "datasets") {
