@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Annotated, Any, NamedTuple
 
 from naavik.components.base import ComponentDependencyError, Resource
@@ -66,7 +66,7 @@ def instance_named_in_manifest(manifest: Mapping, name: str) -> str:
     In order: an instance name; a session-wide `role_bindings` entry, or a
     role an import of that run bound; the instance the checkpoint's
     components were given when they asked for `name`; the sole instance of
-    that implementation.
+    that implementation, one that run had itself imported last.
     """
     stored = manifest["components"]
     if name in stored:
@@ -80,7 +80,7 @@ def instance_named_in_manifest(manifest: Mapping, name: str) -> str:
             for info in stored.values()
             if name in (info.get("dependencies") or {})
         })
-        candidates = given or instances_of(name, stored)
+        candidates = given or instances_of(name, stored) or _of_implementation(name, stored)
     if len(candidates) == 1:
         return candidates[0]
     if not candidates:
@@ -99,8 +99,10 @@ class ComponentImport:
     """One entry of `import_components`, validated.
 
     `name` is the entry's key. For a keyed import (`legacy` false) it is the
-    source's instance name, `resource` is that same name and `instance_name`
-    renames what it brings in (the reserved `imported` when not given);
+    component to import (`_instance_in_source` finds it in the checkpoint),
+    `resource` is that same name and `instance_name` renames what it brings
+    in (the reserved `imported` when not given): what is imported and what
+    it is called here are both this entry's to say, whatever the checkpoint;
     `index` is its position when the key holds a list. A labelled import
     (`legacy`, deprecated) is keyed by a label and uses `resource`, `role`
     and `suffix` instead.
@@ -134,6 +136,11 @@ class ComponentImport:
             return self.suffix
         return self.instance_name or IMPORTED_SUFFIX
 
+    @property
+    def instance(self) -> str:
+        """What this session calls the resource imported."""
+        return _renamed(self.resource, self.rename_suffix)
+
     def known_instance(self, registry: Mapping[str, type]) -> str | None:
         """What this session calls the resource imported, told without its
         checkpoint: known when it is named by an instance of a registered
@@ -141,7 +148,7 @@ class ComponentImport:
         component_class = registry.get(implementation_of(self.resource))
         if component_class is None or not issubclass(component_class, Resource):
             return None
-        return _renamed(self.resource, self.rename_suffix)
+        return self.instance
 
 
 @dataclass(frozen=True)
@@ -404,8 +411,6 @@ def select_import(
 ) -> ImportSelection:
     """Select and rename an import using only the source's manifest."""
     stored = manifest["components"]
-    spec = _labelled_if_not_keyed(spec, manifest)
-
     root = (
         _resolve_in_source(manifest, spec.resource, f"{spec.key}.resource")
         if spec.legacy else _instance_in_source(manifest, spec)
@@ -456,7 +461,8 @@ def select_import(
             + "\n".join(f"  - {problem}" for problem in problems)
         )
 
-    renamed = {name: _renamed(name, spec.rename_suffix) for name in reached}
+    renamed = {name: _renamed(own, spec.rename_suffix)
+               for name, own in _named_as_asked(root, spec, reached).items()}
     names = {
         source: new for source, new in renamed.items() if source != new
     }
@@ -517,57 +523,25 @@ def stored_bindings(state: Mapping[str, Any]) -> StoredBindings:
     return StoredBindings(roles=roles, dependencies=view.dependency_bindings)
 
 
-def _labelled_if_not_keyed(
-        spec: ComponentImport,
-        manifest: Mapping[str, Any],
-) -> ComponentImport:
-    """Read an entry holding only keys both forms share as the deprecated
-    labelled form when its key is no instance of the source.
-
-    A keyed import must name one of the source's instances, so such a key
-    can only be a label, which imports the source's `model`. An entry with
-    `instance_name` or in a list is keyed whatever its key says, and so is a
-    key that is a role of the source: that is a keyed import naming the role
-    instead of the instance, refused by `_instance_in_source`.
-
-    The fallback warns with a `FutureWarning`, which Python shows by default:
-    a mistyped key reaches here too, and must not pass unseen.
-    """
-    if (
-            spec.legacy or spec.index is not None
-            or spec.instance_name is not None
-            or spec.name in manifest["components"]
-            or spec.name in stored_bindings(manifest).roles
-    ):
-        return spec
-    holds = sorted(manifest["components"])
-    if "model" not in stored_bindings(manifest).roles:
-        raise ValueError(
-            f"{spec.key}: the checkpoint has no component '{spec.name}'; it "
-            f"holds {holds}. An import is keyed by the source's instance "
-            "name. (Read as an import label -- the deprecated form -- it "
-            "would import the source's `model`, which that run never bound.)"
-        )
-    warnings.warn(
-        f"{spec.key}: '{spec.name}' is not an instance of the source run, so "
-        "it is read as an import label (the deprecated form) and imports "
-        "the source's `model`, under its source names. If the key is "
-        "mistyped, fix it; otherwise key the import by the source's "
-        f"instance name. The source holds {holds}.",
-        FutureWarning,
-        stacklevel=3,
-    )
-    return replace(spec, legacy=True, resource="model")
-
-
 def _instance_in_source(manifest: Mapping, spec: ComponentImport) -> str:
-    """The source instance a keyed import names: its key, exactly."""
+    """The source instance a keyed import names: its key exactly, else, for a
+    key without a suffix, the source's only instance of that component. The
+    suffix it has there is that run's own affair -- a run that itself
+    imported it holds `impl#imported` -- so it need not be known here."""
     stored = manifest["components"]
     if spec.name in stored:
         return spec.name
+    instances = _of_implementation(spec.name, stored)
+    if len(instances) == 1:
+        return instances[0]
+    if instances:
+        raise ValueError(
+            f"{spec.key}: the checkpoint has several '{spec.name}' components, "
+            f"{instances}; key the import by the one to take"
+        )
     bound = stored_bindings(manifest).roles.get(spec.name)
     if isinstance(bound, str):
-        instances = instances_of(bound, stored)
+        instances = instances_of(bound, stored) or _of_implementation(bound, stored)
         raise ValueError(
             f"{spec.key}: '{spec.name}' is a role of the source run, bound to "
             f"{instances or [bound]}; key the import by the instance name"
@@ -576,8 +550,40 @@ def _instance_in_source(manifest: Mapping, spec: ComponentImport) -> str:
         f"{spec.key}: the checkpoint has no component '{spec.name}'; it holds "
         f"{sorted(stored)}. An import is keyed by the source's instance name. "
         f"If '{spec.name}' is an import label (the deprecated form), key it "
-        "by the component to import instead, or add `resource:`."
+        "by the component to import instead, or add `resource: model`."
     )
+
+
+def _of_implementation(name: str, stored: Collection[str]) -> list[str]:
+    """Every stored instance of the component `name`, those its run had
+    imported included; none for a name with a suffix, which is precise."""
+    return sorted(instance for instance in stored if implementation_of(instance) == name)
+
+
+def _named_as_asked(root: str, spec: ComponentImport, reached: Collection[str]) -> dict[str, str]:
+    """Each reached source instance -> its name before this import's suffix.
+
+    A keyed import that found `root` without naming its suffix does not say
+    it: that suffix is dropped, from `root` and from what shares it (what an
+    import brought into the source run came in under one suffix). So the
+    names here are the same whether the checkpoint is of the run that first
+    built the component or of one that imported it. An instance keeps it
+    where the name without it is another's."""
+    _, dropped = parse_instance_name(root)
+    if spec.legacy or dropped is None or spec.name == root:
+        return {name: name for name in reached}
+
+    def own_name(name: str) -> str:
+        implementation, suffix = parse_instance_name(name)
+        if suffix == dropped:
+            short = implementation
+        elif suffix is not None and suffix.startswith(f"{dropped}_"):
+            short = f"{implementation}{INSTANCE_SEPARATOR}{suffix[len(dropped) + 1:]}"
+        else:
+            return name
+        return name if short in reached else short
+
+    return {name: own_name(name) for name in reached}
 
 
 def _resolve_in_source(manifest: Mapping, name: str, where: str) -> str:

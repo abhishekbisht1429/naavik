@@ -39,15 +39,23 @@ each with its pretrained weights, each checkpointing its own.
 
 ## Keys
 
-Each key of `import_components` is an **instance name of the source run**,
-exactly as that run named it (`pooled_patch_transformer`, `imagenet#train`).
-A role of the source (`model`) is refused, naming the instance that role was
-bound to. A name the source does not hold is an error listing what it holds
--- except, while the deprecated labelled form is still accepted, for an entry
-with only `checkpoint` and `overwritten_dependencies`: that one is read as a
-label and imports the source's `model`, with a `FutureWarning` (shown by
-default). A mistyped key does the same, so heed that warning
-([deprecated form](#deprecated-labelled-imports)).
+Each key of `import_components` is the **component to import**, by its name
+in the source run:
+
+- an instance name the source holds is that instance, exactly
+  (`pooled_patch_transformer`, `imagenet#train`);
+- a name without a suffix is otherwise the source's only instance of that
+  component, whatever suffix it has there. So `pooled_patch_transformer`
+  takes it from the run that pretrained it and from a run that had itself
+  imported it (which holds `pooled_patch_transformer#imported`) alike;
+- when the source holds several (`#teacher` and `#student`), the import is
+  refused, listing them: key it by the one to take.
+
+A name the source does not hold is an error listing what it holds, and a role
+of the source (`model`) is refused, naming the instance that role was bound
+to. What a key means never depends on the checkpoint: a free label is only
+read as one in the [deprecated form](#deprecated-labelled-imports), which
+says what to import with `resource`.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -102,8 +110,8 @@ components it holds, and name it with a suffix if you want one. It is then
 connected as any other component is, from its output or in the dialog of what
 needs it. While what the checkpoint holds is not known here (it is asked at
 launch, or on another host with no fetched copy), the project's own resources
-are offered: the checkpoint given at launch must hold the one chosen, by that
-name, which only the launch can check. **Remove the import** in its card's
+are offered: the checkpoint given at launch must hold the one chosen, which
+only the launch can check. **Remove the import** in its card's
 dialog takes it out with every connection to what it brings in.
 
 An entry whose key is no component of the project (a
@@ -117,6 +125,13 @@ Every instance an import brings in is renamed with a suffix: its
 `instance_name`, or `imported` when it has none. `impl` becomes
 `impl#imported` (or `impl#s` with `instance_name: s`), and `impl#t` becomes
 `impl#imported_t` (`impl#s_t`), so the source's own suffix is kept.
+
+The suffix of an instance found by its component's name alone is not: that
+one is `impl#imported` here whatever it was called there, and what the source
+run had imported with it (under the same suffix) drops it too. So this
+session's names, and the bindings written with them, stay the same whether
+its checkpoint is of the first run or of one that imported from it. Where two
+instances would then have one name, the longer name is kept.
 
 `imported` is reserved: a name this session writes -- a configured key, a
 default component's binding, an `instance_name`, a component activated or
@@ -193,12 +208,13 @@ checkpoint's manifest when the checkpoint is in your repository, and the
 rest of the session is checked as for any session. An import whose
 checkpoint is not here (on the host, or chosen when the session starts) is
 a note, and so is each dependency on what it would bring (the canvas lists
-them as warnings); they are checked when the session is built.
+them as warnings); they are checked when the session is built. An import that
+is refused is one error, which names what in the session needed it.
 
 When the session is built, before anything is constructed:
 
-- a key the source does not hold (but see the label fallback under
-  [Keys](#keys)), or that is only a role of the source;
+- a key the source does not hold, that several of its instances answer to, or
+  that is only a role of the source;
 - an `overwritten_dependencies` key the import never reaches;
 - a hook or step: only resources are imported;
 - a `@singleton` component, and one that declares `@activates` companions
@@ -268,13 +284,11 @@ dependency](../guide/02-wiring-components.md#global-roles-and-local-dependencies
 `DeprecationWarning`: key the import instead, and name its instance in that
 component's own `dependency_bindings`, as in the [example](#example).
 
-An entry is labelled when it has `resource`, `role` or `suffix`. An entry
-with none of them whose key the source holds neither as an instance nor as a
-role is read as a label too (importing the source's `model`), with a
-`FutureWarning`; with `instance_name`, or in a list, it is always keyed. So a
-label-only entry whose label happens to be an instance or role name of the
-source is now read as keyed. A labelled import's `suffix` is not checked
-against the reserved `imported`.
+An entry is labelled when it has `resource`, `role` or `suffix`, and only
+then. A label with none of them, which earlier versions read as importing the
+source's `model`, is refused: add `resource: model`, or key the entry by the
+component. A labelled import's `suffix` is not checked against the reserved
+`imported`.
 
 A labelled import's instances are held apart, not members of the namespace:
 one fills a dependency of this session's only through the import's `role`, or

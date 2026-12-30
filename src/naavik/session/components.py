@@ -1,4 +1,5 @@
 import math
+import re
 import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -151,7 +152,9 @@ class PlanningGaps:
     why}: a dependency on an instance such an import would bring, so whether
     it is filled is only known when the session is built (left out);
     `at_launch`, the same for an import whose checkpoint a launch gives or
-    finds, where nothing is wrong. `imported_configs`, each imported
+    finds, where nothing is wrong; `import_refused`, the same for an import
+    that is refused, whose error is the one to fix (`waiting_on`: that
+    import -> the dependencies left so). `imported_configs`, each imported
     instance -> the config its checkpoint rebuilds it with, when its session
     record can be read. `refused`, an instance -> why the session would not
     hold it as it is (planned all the same)."""
@@ -167,27 +170,48 @@ class PlanningGaps:
         self.unreadable_imports: dict[str, str] = {}
         self.unavailable: dict[str, dict[str, str]] = {}
         self.at_launch: dict[str, dict[str, str]] = {}
-        #: Each instance suffix and role an unreadable import would bring -> `unavailable` or `at_launch`.
-        self._unreadable_suffixes: dict[str, dict] = {}
-        self._unreadable_roles: dict[str, dict] = {}
+        self.import_refused: dict[str, dict[str, str]] = {}
+        self.waiting_on: dict[str, list[str]] = {}
+        #: Each import that brought nothing in here, and why it did not.
+        self._not_brought: list[tuple[Any, Exception]] = []
 
-    def unreadable(self, spec, why: str, *, at_launch: bool = False) -> None:
-        self.unreadable_imports[spec.key] = why
-        waiting = self.at_launch if at_launch else self.unavailable
-        if spec.rename_suffix is not None:
-            self._unreadable_suffixes[spec.rename_suffix] = waiting
-        if spec.role is not None:
-            self._unreadable_roles[spec.role] = waiting
+    def not_brought(self, spec, error: Exception) -> None:
+        """The import `spec` brings nothing in here, for `error`."""
+        self._not_brought.append((spec, error))
+        if isinstance(error, CheckpointUnreadable):
+            self.unreadable_imports[spec.key] = str(error)
 
-    def left_open(self, asked: str, target: str) -> dict[str, dict[str, str]]:
-        """Where a dependency nothing fills here goes: `unavailable` (or
-        `at_launch`) when an unreadable import would fill it (it asks for
-        that import's role, or names an instance as the import names what it
-        brings), else `unfilled`."""
+    def left_open(self, consumer: str, asked: str, target: str, why: str) -> None:
+        """Note that nothing here fills `consumer`'s dependency `asked`, on
+        `target`: for want of the import that would, when one of those not
+        brought in is it, else `unfilled`, for `why`."""
+        found = self._import_bringing(asked, target)
+        if found is None:
+            self.unfilled.setdefault(consumer, {})[asked] = why
+            return
+        spec, error = found
+        if isinstance(error, CheckpointUnreadable):
+            left = self.at_launch if isinstance(error, CheckpointAtLaunch) else self.unavailable
+            why = f"{asked} points to '{target}', which is unavailable in this preview."
+        else:
+            left = self.import_refused
+            why = f"{asked} needs '{target}', which {spec.key} could not bring in."
+            self.waiting_on.setdefault(spec.key, []).append(f"{consumer} ({asked}: {target})")
+        left.setdefault(consumer, {})[asked] = why
+
+    def _import_bringing(self, asked: str, target: str):
+        """Which import not brought in would fill `asked` with `target`: the
+        one binding it as its role or importing it by name, else one that
+        names what it brings in as `target` is named."""
         _, suffix = parse_instance_name(target)
-        if asked in self._unreadable_roles:
-            return self._unreadable_roles[asked]
-        return self._unreadable_suffixes.get(suffix, self.unfilled)
+        alike = None
+        for spec, error in self._not_brought:
+            if asked == spec.role or target == spec.instance:
+                return spec, error
+            given = spec.rename_suffix
+            if given is not None and suffix is not None and (suffix == given or suffix.startswith(f"{given}_")):
+                alike = alike or (spec, error)
+        return alike
 
 
 @dataclass(frozen=True)
@@ -1382,11 +1406,14 @@ class SessionComponents:
                 if previews is None:
                     raise
                 at_launch = isinstance(error, CheckpointAtLaunch)
+                # Said once, whether or not the error names the import itself.
+                why = re.sub(rf"^{re.escape(spec.key)}[:. ]+", "", str(error))
                 previews.append(ImportPreview(
-                    spec.key, spec.path, spec.checkpoint, None if at_launch else f"{spec.key}: {error}",
-                    at_launch=str(error) if at_launch else None, instance=known_instance(spec)))
-                if gaps is not None and isinstance(error, CheckpointUnreadable):
-                    gaps.unreadable(spec, str(error), at_launch=at_launch)
+                    spec.key, spec.path, spec.checkpoint,
+                    None if at_launch else f"{spec.key}: {why}",
+                    at_launch=why if at_launch else None, instance=known_instance(spec)))
+                if gaps is not None:
+                    gaps.not_brought(spec, error)
                 continue
             imports.append(planned)
             earlier = next_earlier
@@ -1409,7 +1436,16 @@ class SessionComponents:
             return roots
 
         def select(spec, registry, resolve):
-            path = previewed_checkpoint(spec.checkpoint, root, launch_checkpoints)
+            try:
+                path = previewed_checkpoint(spec.checkpoint, root, launch_checkpoints)
+            except CheckpointAtLaunch:
+                # No checkpoint a launch gives makes up for a key that names no component.
+                if not spec.legacy and implementation_of(spec.name) not in registry:
+                    raise ValueError(
+                        f"{spec.key}: no component '{implementation_of(spec.name)}' is registered. An import is keyed "
+                        "by the component to import; an import label (the deprecated form) needs `resource: model`."
+                    ) from None
+                raise
             try:
                 manifest = import_manifest(spec, path)
             except FileNotFoundError as error:
@@ -1930,9 +1966,9 @@ class SessionComponents:
             for edge in list(edges):
                 if (gaps is not None and gaps.import_previews and is_instance_name(edge.target)
                         and edge.target not in known):
-                    gaps.left_open(edge.asked, edge.target).setdefault(name, {})[edge.asked] = (
-                        f"{edge.asked} points to '{edge.target}', which is unavailable in this preview."
-                    )
+                    gaps.left_open(name, edge.asked, edge.target,
+                                   f"{edge.asked} needs '{edge.target}', which this session neither configures nor "
+                                   "imports.")
                     edges.remove(edge)
                     continue
                 try:
@@ -1945,7 +1981,7 @@ class SessionComponents:
                 except (ValueError, RuntimeError) as error:      # nothing registered fills it
                     if gaps is None:
                         raise
-                    gaps.left_open(edge.asked, edge.target).setdefault(name, {})[edge.asked] = str(error)
+                    gaps.left_open(name, edge.asked, edge.target, str(error))
                     edges.remove(edge)
                     continue
                 if edge.target in forbidden:
@@ -1959,7 +1995,7 @@ class SessionComponents:
                         target_args = self._constructor_args(
                             edge.target, target_class, component_configs, needed_by=name)
                     except RuntimeError as error:   # the session would not add it: nothing fills the pin
-                        gaps.left_open(edge.asked, edge.target).setdefault(name, {})[edge.asked] = str(error)
+                        gaps.left_open(name, edge.asked, edge.target, str(error))
                         edges.remove(edge)
                         continue
                 known.add(edge.target)

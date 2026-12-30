@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { type ConfigNode, nodeOf, plainOf, withOverrides, withoutOverride } from "../configs/session";
 import type { ImportPreview } from "./canvas";
-import { freeImportSuffix, importedName, importInsertion, importNamed, importRemoval, importSuffixProblem } from "./imports";
+import { freeImportSuffix, importedName, importInsertion, importNamed, importRemoval, importSuffixProblem, namedToImport } from "./imports";
 import type { Changes } from "./wiring";
 
 /** `session` once `changes` are made to it (nothing of it an earlier edit's). */
@@ -65,4 +65,10 @@ test("a labelled import named by its component keeps its values, its suffix and 
 test("undoing what the edit added undoes what it changed inside it too", () => {
   const overrides = [{ path: "adam", value_yaml: "{}" }, { path: "adam.lr", value_yaml: "1" }, { path: "adam2", value_yaml: "{}" }];
   expect(withoutOverride(overrides, "adam")).toEqual([{ path: "adam2", value_yaml: "{}" }]);
+});
+
+test("a checkpoint's component is offered by its name alone, unless it holds several", () => {
+  const held = (...names: string[]) => namedToImport(names.map((name) => ({ name }))).map((item) => item.name);
+  expect(held("net#imported", "head")).toEqual(["net", "head"]);
+  expect(held("net#teacher", "net#student", "head#a")).toEqual(["net#teacher", "net#student", "head"]);
 });

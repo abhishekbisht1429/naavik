@@ -727,7 +727,7 @@ def test_a_binding_to_an_unsuffixed_imported_name_is_ambiguous(tmp_path):
     # Without the import, `net` would get a new `imp_block`.
     with pytest.raises(ComponentDependencyError, match=r"'imp_consumer' is bound to 'imp_block' for 'net'.*new one or the imported one.*`role`.*`suffix`"):
         importing(
-            tmp_path, {"p": {"checkpoint": str(path)}},
+            tmp_path, {"p": {"checkpoint": str(path), "resource": "model"}},
             {"model": "imp_consumer", "net": "imp_block"}, imp_consumer={},
         )
 

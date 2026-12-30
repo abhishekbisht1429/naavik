@@ -15,7 +15,7 @@ import { AskAtLaunch } from "../configs/Form";
 import { SuffixField } from "../configs/InstanceName";
 import { ASK_AT_LAUNCH } from "../configs/session";
 import { ChoiceCard } from "./ChoiceCard";
-import { componentNamed, freeImportSuffix, importable, importedName, importSuffixProblem } from "./imports";
+import { componentNamed, freeImportSuffix, importable, importedName, importSuffixProblem, namedToImport } from "./imports";
 
 /** What the session a component is imported into says of it. */
 export interface Importing {
@@ -60,7 +60,7 @@ export function useOffered(checkpoint: string, query: CatalogQuery, catalog: Ite
     const loading = settled !== checkpoint.trim() || (settled !== "" && found.isLoading);
     if (loading || settled === "") return { components: [], read: false, problem: null, loading };
     if (found.error) return { components: [], read: false, problem: found.error.message, loading };
-    if (!found.data?.at_launch) return { components: found.data?.components ?? [], read: true, problem: found.data?.problem ?? null, loading };
+    if (!found.data?.at_launch) return { components: namedToImport(found.data?.components ?? []), read: true, problem: found.data?.problem ?? null, loading };
     return { components: [...catalog].filter(importable).map(({ name }) => ({ name, brings: [], problem: null })), read: false, problem: null, loading };
   }, [checkpoint, settled, found.data, found.error, found.isLoading, catalog]);
 }
@@ -93,7 +93,7 @@ export function ImportCards({ choice, onChoice, importing, offered, matches, sum
       {offered.problem && <Alert color="orange" p="xs" title="Checkpoint unavailable">{offered.problem}</Alert>}
       {!offered.read && offered.components.length > 0 && (
         <Text size="xs" c="dimmed">What it holds is known at launch. These are the project's resources: the checkpoint
-          given then must hold the one chosen, by this name.</Text>
+          given then must hold the one chosen.</Text>
       )}
       <ScrollArea.Autosize mah="42vh">
         <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label="Components to import">

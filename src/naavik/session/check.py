@@ -168,7 +168,8 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
             instances.append(planned.unparsed_instance())
             refused.setdefault(planned.name, str(error))
     # Left out of the plan: what nothing fills, and what an unreadable import would.
-    found = GraphGaps(unfilled={(name, asked) for left in (gaps.unfilled, gaps.unavailable, gaps.at_launch)
+    found = GraphGaps(unfilled={(name, asked) for left in (gaps.unfilled, gaps.unavailable, gaps.at_launch,
+                                             gaps.import_refused)
                                 for name, asked_names in left.items() for asked in asked_names}) if gaps else None
     graph = describe_execution_graph(
         resources=[item for item in instances if isinstance(item, Resource)],
@@ -200,7 +201,8 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
                 unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
                           *found.missing_reads.get(node.name, ())),
                 refused=(*gaps.refused.get(node.name, ()), *found.refused.get(node.name, ())),
-                unavailable=tuple(gaps.unavailable.get(node.name, {}).values()),
+                unavailable=(*gaps.unavailable.get(node.name, {}).values(),
+                             *gaps.import_refused.get(node.name, {}).values()),
                 unplaced=found.unplaced.get(node.name), default_config=default(node),
                 imported_config=gaps.imported_configs.get(node.name))
         for node in graph.nodes))
@@ -412,7 +414,10 @@ def _gaps_found(gaps, result: ConfigCheck) -> None:
             result.notes.append(f"not checked: {preview.problem}; what it brings is checked when the "
                                 "session is built")
         else:
-            result.problems.append(preview.problem)
+            # One error for what it is; what it leaves unfilled is part of it.
+            waiting = gaps.waiting_on.get(preview.entry)
+            result.problems.append(preview.problem + (
+                f" Needed by {', '.join(waiting)}." if waiting else ""))
     result.problems += [f"{name}: {why}" for name, why in gaps.unconfigured.items()]
     result.problems += [f"{consumer}: {why}" for consumer, found in gaps.bindings.items() for why in found]
     result.problems += list(dict.fromkeys(why for found in gaps.refused.values() for why in found))

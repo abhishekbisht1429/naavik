@@ -702,31 +702,18 @@ def test_a_labelled_entry_warns(tmp_path):
     assert session.resolve_component_name("model") == "kimp_composite"
 
 
-def test_a_key_the_source_does_not_hold_is_read_as_a_label_with_a_warning(tmp_path):
-    path, _ = composite_run(tmp_path)
-    with pytest.warns(FutureWarning, match="'pretrained' is not an instance of the source run, so it is read as an import label"):
-        session = TrainingSession(importing_config(
-            tmp_path, {"pretrained": {"checkpoint": str(path)}},
-        ))
-    # The labelled form imports the source's `model`, under its source name.
-    assert has_resource_named(session, "kimp_composite")
-
-
-def test_the_label_fallback_warns_visibly_by_default(tmp_path):
+def test_a_key_the_source_does_not_hold_is_not_read_as_a_label(tmp_path):
     path, _ = composite_run(tmp_path)
 
-    with warnings.catch_warnings(record=True) as caught:
-        # Python's own default filters: a DeprecationWarning raised in library
-        # code would be hidden by them; this one must not be.
-        warnings.resetwarnings()
-        warnings.simplefilter("default")
-        warnings.filterwarnings("ignore", category=DeprecationWarning)
-        TrainingSession(importing_config(
-            tmp_path, {"kimp_compsite": {"checkpoint": str(path)}},
-        ))
+    with pytest.raises(ValueError, match="'pretrained'.*holds .*'kimp_composite'.*import label.*add `resource: model`"):
+        importing(tmp_path, {"pretrained": {"checkpoint": str(path)}})
 
-    messages = [str(w.message) for w in caught if w.category is FutureWarning]
-    assert any("If the key is mistyped, fix it" in m for m in messages), messages
+
+def test_a_mistyped_key_is_refused_naming_what_the_source_holds(tmp_path):
+    path, _ = composite_run(tmp_path)
+
+    with pytest.raises(ValueError, match="the checkpoint has no component 'kimp_compsite'; it holds .*'kimp_composite'"):
+        importing(tmp_path, {"kimp_compsite": {"checkpoint": str(path)}})
 
 
 def test_a_role_key_is_refused_outside_a_list_too(tmp_path):
@@ -966,3 +953,128 @@ def test_the_name_an_import_gets_is_known_before_its_checkpoint_when_it_names_a_
     imports = {name: {"checkpoint": "ask_at_launch", **options} for name, options in entry.items()}
     graph = plan_execution_graph(importing_config(tmp_path, imports), keep_invalid_components=True, import_root=tmp_path)
     assert graph.import_previews[0].instance == instance
+
+
+# -- one entry, whichever run the checkpoint is of --------------------------------------
+
+
+IMPORTED_AS_NET = {"dependency_bindings": {"net": "kimp_composite#imported"}}
+
+
+def generations(tmp_path, *suffixes, block="kimp_block"):
+    """The checkpoint of a run that built the composite, then of one that
+    imported it from the one before for each of `suffixes`; the last session."""
+    path, session = composite_run(tmp_path, block=block)
+    paths = [path]
+    for number, suffix in enumerate(suffixes):
+        path, session = source_run(
+            tmp_path, {}, f"tuned{number}",
+            import_components={"kimp_composite": {
+                "checkpoint": str(paths[-1]), **({"instance_name": suffix} if suffix else {})}},
+            kimp_consumer={"dependency_bindings": {"net": f"kimp_composite#{suffix or 'imported'}"}},
+        )
+        paths.append(path)
+    return paths, session
+
+
+@pytest.mark.parametrize("suffixes", [(), (None,), (None, None), ("teacher",), ("teacher", None)])
+@pytest.mark.parametrize("block, brought", [("kimp_block", "kimp_block#imported"), ("kimp_block#x", "kimp_block#imported_x")])
+def test_an_import_gets_the_same_names_whether_its_source_built_or_imported_the_component(
+        tmp_path, suffixes, block, brought):
+    from naavik.session import check_session_config
+
+    paths, source = generations(tmp_path, *suffixes, block=block)
+    imports = composite_import(paths[-1])
+    assert check_session_config(
+        importing_config(tmp_path, imports, kimp_consumer=IMPORTED_AS_NET), import_root=tmp_path).problems == []
+
+    session = importing(tmp_path, imports, kimp_consumer=IMPORTED_AS_NET)
+
+    held = resource_named(session, "kimp_composite#imported")
+    assert resource_named(session, "kimp_consumer").net is held
+    assert held.block is resource_named(session, brought)
+    stored = f"kimp_composite#{suffixes[-1] or 'imported'}" if suffixes else "kimp_composite"
+    assert_same_weights(held, resource_named(source, stored))
+
+
+def test_a_run_that_imported_from_an_imported_component_resumes(tmp_path):
+    paths, _ = generations(tmp_path, None)
+    session = importing(tmp_path, composite_import(paths[-1]), kimp_consumer=IMPORTED_AS_NET)
+    saved = Checkpointer.save_checkpoint(session, tmp_path / "own-ckpt")
+
+    resumed = Checkpointer.load_checkpoint(saved)
+
+    assert_same_weights(resource_named(resumed, "kimp_composite#imported"),
+                        resource_named(session, "kimp_composite#imported"))
+
+
+def test_what_an_imported_component_was_given_can_be_overwritten_by_its_plain_name(tmp_path):
+    paths, _ = generations(tmp_path, None)
+
+    session = importing(
+        tmp_path, composite_import(paths[-1], overwritten_dependencies={"kimp_block": "kimp_block"}),
+        kimp_block={}, kimp_consumer=IMPORTED_AS_NET,
+    )
+
+    assert resource_named(session, "kimp_composite#imported").block is resource_named(session, "kimp_block")
+
+
+def test_a_key_that_several_components_of_the_source_answer_is_refused_naming_them(tmp_path):
+    first, _ = composite_run(tmp_path)
+    both, _ = source_run(tmp_path, {}, "both", import_components={"kimp_composite": [
+        {"checkpoint": str(first), "instance_name": "teacher"}, {"checkpoint": str(first), "instance_name": "student"}]})
+
+    with pytest.raises(ValueError, match=r"several 'kimp_composite'.*'kimp_composite#student', 'kimp_composite#teacher'"):
+        importing(tmp_path, composite_import(both))
+
+    session = importing(tmp_path, {"kimp_composite#teacher": {"checkpoint": str(both)}})
+    assert has_resource_named(session, "kimp_composite#imported_teacher")
+
+
+def test_two_components_an_import_brings_in_keep_names_apart(tmp_path):
+    """The source wires one it imported to one of its own by the same name."""
+    first, _ = composite_run(tmp_path)
+    mixed, source = source_run(tmp_path, {}, "mixed", import_components={
+        "kimp_block": {"checkpoint": str(first), "instance_name": "a"},
+        "kimp_composite": {"checkpoint": str(first), "instance_name": "b",
+                           "overwritten_dependencies": {"block": "kimp_block#a"}}})
+
+    session = importing(tmp_path, composite_import(mixed))
+
+    held = resource_named(session, "kimp_composite#imported")
+    assert held.block is resource_named(session, "kimp_block#imported_a")
+    assert_same_weights(held, resource_named(source, "kimp_composite#b"))
+
+
+def test_a_refused_import_is_one_error_naming_what_needed_it(tmp_path):
+    from naavik.session import check_session_config, plan_execution_graph
+
+    path, _ = source_run(tmp_path, {}, kimp_block={})
+    config = importing_config(tmp_path, composite_import(path), kimp_consumer=IMPORTED_AS_NET)
+
+    (problem,) = check_session_config(config, import_root=tmp_path).problems
+    assert problem.count("import_components.kimp_composite") == 1
+    assert "has no component 'kimp_composite'; it holds" in problem and "kimp_block" in problem
+    assert "kimp_consumer" in problem and "kimp_composite#imported" in problem
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+    (consumer,) = [node for node in graph.nodes if node.name == "kimp_consumer"]
+    (why,) = (*consumer.unfilled, *consumer.unavailable)
+    assert "import_components.kimp_composite" in why
+
+
+def test_a_label_without_a_resource_is_refused_before_its_checkpoint_is_known(tmp_path):
+    from naavik.session import check_session_config
+
+    config = importing_config(tmp_path, {"pretrained": {"checkpoint": "ask_at_launch"}})
+    (problem,) = check_session_config(config, import_root=tmp_path).problems
+    assert "import_components.pretrained" in problem and "resource: model" in problem
+
+
+def test_what_a_suffixed_import_brings_waits_for_its_launch_too(tmp_path):
+    from naavik.session import check_session_config
+
+    config = importing_config(
+        tmp_path, {"kimp_composite#x": {"checkpoint": "ask_at_launch"}},
+        kimp_consumer={"dependency_bindings": {"net": "kimp_composite#imported_x"}})
+    assert check_session_config(config, import_root=tmp_path).problems == []

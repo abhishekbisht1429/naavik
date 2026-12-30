@@ -18,6 +18,13 @@ export interface NewImport {
 /** The registered component `name`, an instance's name, is of. */
 export const componentNamed = (name: string) => name.split("#")[0]!;
 
+/** `held`, what a checkpoint holds, each by the name an import names it by: its component's, when it is the only one of
+ * it (whatever suffix the source run gave it, which another checkpoint need not have), else its own there. */
+export function namedToImport<Held extends { name: string }>(held: Held[]): Held[] {
+  const alone = (name: string) => held.filter((item) => componentNamed(item.name) === componentNamed(name)).length === 1;
+  return held.map((item) => (alone(item.name) ? { ...item, name: componentNamed(item.name) } : item));
+}
+
 /** What the session calls the source's `name`, imported under `suffix`: `net` -> `net#teacher`, `net#a` -> `net#teacher_a`. */
 export function importedName(name: string, suffix: string): string {
   const [component, own] = name.split("#") as [string, string?];
