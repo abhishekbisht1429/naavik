@@ -9,7 +9,9 @@ requirements file for each (`python_packages.torch_builds`)."""
 
 from __future__ import annotations
 
+import posixpath
 import re
+from collections.abc import Iterable, Mapping
 
 from packaging.version import Version
 
@@ -19,6 +21,8 @@ from naavik.launcher.config.requirements import Requirements
 TORCH_BUILD, TORCH_BUILDS = "torch_build", "torch_builds"
 #: The packages PyTorch publishes once per build, with the build in their version.
 PACKAGES = ("torch", "torchvision", "torchaudio")
+#: What the names of the CUDA libraries torch installs start with.
+_LIBRARIES = ("nvidia-", "cuda-")
 _INDEX = "https://download.pytorch.org/whl/"
 _NAME = re.compile(r"\A[a-z][a-z0-9]*(?:\.[a-z0-9]+)*\Z")
 
@@ -33,6 +37,37 @@ def name_problem(build: object) -> str | None:
 def index_url(build: str) -> str:
     """PyTorch's package index of `build`."""
     return _INDEX + build
+
+
+def build_of_indexes(urls: Iterable[str]) -> str | None:
+    """The build whose index is among `urls`; None: none of them is one."""
+    for url in urls:
+        build = url.rstrip("/").removeprefix(_INDEX)
+        if build != url.rstrip("/") and name_problem(build) is None:
+            return build
+    return None
+
+
+def other_indexes(urls: Iterable[str]) -> tuple[str, ...]:
+    """`urls` without the indexes of torch builds."""
+    return tuple(url for url in urls if build_of_indexes([url]) is None)
+
+
+def file_of_build(default: str, build: str) -> str:
+    """What a build's requirements file is called beside the project's
+    `default` one: `requirements/missions-cu126.txt`."""
+    stem, suffix = posixpath.splitext(default)
+    return f"{stem}-{build}{suffix}"
+
+
+def versions_for(versions: Mapping[str, str], build: str) -> dict[str, str]:
+    """`versions` (by package) as a file of `build` would have them: torch's
+    packages of that build, and without the CUDA libraries another build
+    brought (each names its own)."""
+    if "torch" in versions and build_of(versions["torch"]) == build:
+        return dict(versions)
+    return {name: f"{Version(version).public}+{build}" if name in PACKAGES else version
+            for name, version in versions.items() if not name.startswith(_LIBRARIES)}
 
 
 def build_of(version: str) -> str | None:

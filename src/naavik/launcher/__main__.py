@@ -266,7 +266,10 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     update.add_argument("--extra", action="append", default=None, metavar="NAME",
                         help="include this extra of pyproject.toml (repeatable; remembered)")
     update.add_argument("--extra-index-url", action="append", default=None, metavar="URL",
-                        help="another package index, e.g. of PyTorch's CUDA builds (repeatable; remembered)")
+                        help="another package index (repeatable; remembered)")
+    update.add_argument("--torch-build", action="append", default=[], metavar="BUILD",
+                        help="also make the file of the hosts whose torch_build is BUILD, such as cu126 "
+                             "(repeatable; named in the project file, and refreshed with the others from then on)")
     update.add_argument("--dry-run", action="store_true", help="show the change; write nothing")
     update.add_argument("--yes", action="store_true", help="write without asking")
     init = add(
@@ -828,11 +831,13 @@ def _init_requirements(root: Path, project_is_new: bool) -> None:
         update = plan_requirements(root, _REPORT)
         for note in update.notes:
             print(f"note: {note}")
-        if update.requirements.sha256 is not None:
-            print(f"{update.requirements.file} is out of date; later: naavik update-requirements")
+        new = [plan for plan in update.files if plan.sha256 is None]
+        if not new:
+            print(f"{update.files[0].file} is out of date; later: naavik update-requirements")
             return
-        update.requirements.save()
-        print(f"wrote {update.requirements.file} (commit it)")
+        for plan in new:
+            plan.save()
+            print(f"wrote {plan.file} (commit it)")
         if update.project is not None and project_is_new:
             update.project.save()
         elif update.project is not None:
@@ -850,7 +855,8 @@ def _update_requirements(args) -> int:
     update = plan_requirements(
         GitRepository(Path.cwd()).root, _REPORT, upgrade=args.upgrade,
         extras=None if args.extra is None else tuple(args.extra),
-        extra_index_urls=None if args.extra_index_url is None else tuple(args.extra_index_url))
+        extra_index_urls=None if args.extra_index_url is None else tuple(args.extra_index_url),
+        torch_builds=tuple(args.torch_build))
     return 0 if _written(update, yes=args.yes, dry_run=args.dry_run) else 1
 
 
@@ -860,7 +866,8 @@ def _written(update, *, yes: bool = False, dry_run: bool = False) -> bool:
     for note in update.notes:
         print(f"note: {note}")
     if not update.plans:
-        print(f"{update.requirements.file} is up to date")
+        for plan in update.files:
+            print(f"{plan.file} is up to date")
         return True
     for plan in update.plans:
         print(f"# {plan.file}\n{plan.diff}")
@@ -888,7 +895,7 @@ def _asked(question: str) -> bool:
 def _offer_requirements(profile, repository: GitRepository, manifest_path: str,
                         manifest_data: bytes | None = None) -> bool:
     """Before a launch at a terminal and without `--yes`, on a host that builds: offer to make the
-    project's requirements file when it is missing or out of date. False when
+    project's requirements file (of the host's torch build) when it is missing or out of date. False when
     the launch has to wait for it to be committed. Declined, the launch goes
     on to the compiler, which refuses it with the reason."""
     from naavik.launcher.actions.requirements_file import needs_update, plan_requirements
@@ -905,7 +912,8 @@ def _offer_requirements(profile, repository: GitRepository, manifest_path: str,
     if not isinstance(mission, dict) or mission.get("project_file") != PROJECT_FILE or "python_packages" in mission:
         return True                                  # the mission's own, or no project's: not made here
     try:
-        reason = needs_update(repository.root)
+        build = profile.env.torch_build
+        reason = needs_update(repository.root, build)
     except HpcError:
         return True                                  # compiling says what is wrong with the project file
     declared = declared_on_disk(repository, manifest_path, manifest_data)
@@ -915,7 +923,8 @@ def _offer_requirements(profile, repository: GitRepository, manifest_path: str,
     print(f"host '{profile.name}' builds its environment, and {reason}")
     if not _asked("Make it from pyproject.toml now? [y/N] "):
         return True
-    if _written(plan_requirements(repository.root, _REPORT)) and commits:
+    builds = () if build is None else (build,)
+    if _written(plan_requirements(repository.root, _REPORT, torch_builds=builds)) and commits:
         print("this launch runs the commit: commit what was written, then launch again")
         return False
     return True
