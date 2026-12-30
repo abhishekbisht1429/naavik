@@ -379,9 +379,9 @@ function Chips({ node }: { node: CanvasNode }) {
   return (
     <Group gap={4} wrap="nowrap">
       {node.checkpointImport && (
-        <Badge size="xs" variant="light" color={node.checkpointImport.problem ? "orange" : "violet"}
+        <Badge size="xs" variant="light" color={node.checkpointImport.refused ? "red" : node.checkpointImport.problem ? "orange" : "violet"}
           title={node.checkpointImport.problem ?? node.checkpointImport.at_launch ?? (node.importedWith && `Imported with ${node.importedWith}`)}>
-          {node.checkpointImport.problem ? "Checkpoint unavailable" : node.checkpointImport.at_launch ? "Checkpoint given at launch"
+          {node.checkpointImport.refused ? "Import refused" : node.checkpointImport.problem ? "Checkpoint unavailable" : node.checkpointImport.at_launch ? "Checkpoint given at launch"
             : node.importedWith ? "Auto-imported" : "Checkpoint import"}
         </Badge>
       )}

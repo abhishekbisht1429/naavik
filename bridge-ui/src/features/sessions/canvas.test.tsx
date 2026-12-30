@@ -1042,6 +1042,33 @@ describe("the canvas's status", () => {
     expect(within(dialog).queryByText("Restored settings come from the checkpoint.")).toBeNull();
   }, 15_000);
 
+  test("an import left to its launch is listed as not checked, with no green tick", async () => {
+    const at_launch = "its checkpoint is given at launch (ask_at_launch), so what it brings in is known then";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, import_previews: [
+      { entry: "import_components.model", path: ["import_components", "model"], checkpoint: "ask_at_launch", problem: null, at_launch }] })));
+    await canvasNode("import_components.model");
+    const icon = await status("no errors or warnings");
+    await waitFor(() => expect(icon.getAttribute("data-level")).toBe("unchecked"));
+    fireEvent.click(icon);
+    const left = within(await list()).getByRole("group", { name: "import_components.model: not checked" });
+    expect(within(left).getByText(/given at launch/)).toBeTruthy();
+    expect(screen.queryByText("Checkpoint unavailable")).toBeNull();
+  }, 15_000);
+
+  test("an import a launch would refuse is an error, opened to its reason, not an unavailable checkpoint", async () => {
+    const problem = "import_components.net: the checkpoint has no component 'net'; it holds ['head']";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, import_previews: [
+      { entry: "import_components.net", path: ["import_components", "net"], checkpoint: "runs/a", problem, instance: "net#imported", refused: true }] })));
+    fireEvent.click(await status("1 error"));
+    const refused = within(await list()).getByRole("group", { name: "import_components.net: errors" });
+    expect(within(refused).getByText(problem)).toBeTruthy();
+    expect(screen.queryByText("Checkpoint unavailable")).toBeNull();
+    fireEvent.click(within(refused).getByRole("button", { name: "import_components.net" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(within(dialog).getByLabelText("What needs fixing")).getByText(problem)).toBeTruthy();
+    expect(within(dialog).queryByText("Checkpoint unavailable")).toBeNull();
+  }, 15_000);
+
   test("a dependency on what an unreadable checkpoint would bring is a warning, not an error", async () => {
     const message = "net points to 'model#teacher', which is unavailable in this preview.";
     renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>

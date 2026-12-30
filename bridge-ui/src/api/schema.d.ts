@@ -6089,6 +6089,11 @@ export interface components {
             at_launch: string | null;
             /** Instance */
             instance: string | null;
+            /**
+             * Refused
+             * @default false
+             */
+            refused: boolean;
         };
         /**
          * ImportableComponentView

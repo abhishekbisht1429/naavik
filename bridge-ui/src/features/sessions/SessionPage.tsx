@@ -248,7 +248,7 @@ function ComponentDialog({
           implementation={implemented?.implementation} repository={meta.data?.repository} />
         {checkpoint && (
           <>
-            {checkpoint.problem && <Alert color="orange" title="Checkpoint unavailable">{checkpoint.problem}</Alert>}
+            {checkpoint.problem && !checkpoint.refused && <Alert color="orange" title="Checkpoint unavailable">{checkpoint.problem}</Alert>}
             {checkpoint.at_launch && <Text size="sm" style={{ overflowWrap: "anywhere" }}>{checkpoint.at_launch.charAt(0).toUpperCase() + checkpoint.at_launch.slice(1)}.</Text>}
             {onNameImport && importEntry && (
               <ImportLabel label={String(checkpoint.path[1])} checkpoint={checkpoint.checkpoint ?? ""} query={catalogQuery(current.session)}
@@ -850,6 +850,9 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     // Session settings a shared file sets: the session's own, so launching waits for them too.
     const settings = [...(plannedGraph?.problems ?? []), ...current.launch_problems.map((problem) => problem.message)];
     if (settings.length) found.set(SETTINGS, settings);
+    for (const preview of undrawnImports(plannedGraph)) {
+      if (preview.refused && preview.problem) found.set(undrawnId(preview), [preview.problem]);
+    }
     for (const item of notDrawn) {
       if (found.has(item.instance)) continue;
       found.set(item.instance, [catalog.components.has(item.component)
@@ -881,7 +884,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     [drawnGraph, drawnFrom, view.path, view.session, files.data, overrides, faulty, wiring],
   );
   /** What a red component is called where it is listed to be fixed. */
-  const fixName = (instance: string) => (instance === SETTINGS ? "session settings" : instance);
+  const fixName = (instance: string) => (instance === SETTINGS ? "session settings"
+    : undrawnImports(plannedGraph).find((preview) => undrawnId(preview) === instance)?.entry ?? instance);
   // A component opened by its instance: its node, or (not drawn) one standing for it.
   const openInstance = (instance: string) => {
     const drawn = instance === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === instance);
@@ -994,12 +998,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // settings' too), the edit's own (it cannot be drawn, its check refused it or found a problem no
   // component has). Warnings: a checkpoint import whose checkpoint is not there yet, and each
   // dependency on what it would bring (known when the session is built; a launch does not wait for it).
+  // Not checked: an import whose checkpoint a launch gives, with nothing wrong.
   const editError = editing && edited.error ? String((edited.error as { message?: string }).message ?? edited.error) : null;
   const issues: Issue[] = [...faulty].flatMap(([instance, messages]) => messages.map((message) => (
     { severity: "error" as const, subject: fixName(instance), message, onOpen: () => openInstance(instance) })));
   const listed = new Set(issues.map((issue) => issue.message));
   const ofTheEdit = (summary: string, message: string) => {
-    if (listed.has(message)) return;
+    // A component's error the edit's check says too, with what more it knows (what needed a refused import).
+    if ([...listed].some((known) => message.startsWith(known))) return;
     listed.add(message);
     issues.push({ severity: "error", subject: "this edit", message: summary, details: message });
   };
@@ -1014,9 +1020,9 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     }
   }
   for (const node of layout?.nodes ?? []) {
-    if (node.checkpointImport?.problem) {
-      issues.push({ severity: "warning", subject: node.label, message: node.checkpointImport.problem, onOpen: () => setOpen(node) });
-    }
+    const { problem, at_launch, refused } = node.checkpointImport ?? {};
+    if (problem && !refused) issues.push({ severity: "warning", subject: node.label, message: problem, onOpen: () => setOpen(node) });
+    if (at_launch) issues.push({ severity: "unchecked", subject: node.label, message: `Not checked here: ${at_launch}.`, onOpen: () => setOpen(node) });
   }
   // While a change is still being checked, saved or read again, the status keeps what it last knew.
   const shownIssues = useHeldWhile(issues, edit !== settledEdit || waiting || resolved.isFetching || edited.isFetching

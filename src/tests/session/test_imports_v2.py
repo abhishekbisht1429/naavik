@@ -1058,6 +1058,7 @@ def test_a_refused_import_is_one_error_naming_what_needed_it(tmp_path):
     assert "kimp_consumer" in problem and "kimp_composite#imported" in problem
 
     graph = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+    assert [item.refused for item in graph.import_previews] == [True]
     (consumer,) = [node for node in graph.nodes if node.name == "kimp_consumer"]
     (why,) = (*consumer.unfilled, *consumer.unavailable)
     assert "import_components.kimp_composite" in why
@@ -1078,3 +1079,11 @@ def test_what_a_suffixed_import_brings_waits_for_its_launch_too(tmp_path):
         tmp_path, {"kimp_composite#x": {"checkpoint": "ask_at_launch"}},
         kimp_consumer={"dependency_bindings": {"net": "kimp_composite#imported_x"}})
     assert check_session_config(config, import_root=tmp_path).problems == []
+
+
+@pytest.mark.parametrize("checkpoint", ["ask_at_launch", "on-the-host/checkpoint"])
+def test_an_import_whose_checkpoint_is_not_here_is_not_refused(tmp_path, checkpoint):
+    from naavik.session import plan_execution_graph
+
+    graph = plan_execution_graph(wired_to_an_import(tmp_path, checkpoint), keep_invalid_components=True, import_root=tmp_path)
+    assert [item.refused for item in graph.import_previews] == [False]

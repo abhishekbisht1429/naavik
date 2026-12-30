@@ -427,7 +427,9 @@ apply yet, a value still to be filled in, say):
   Only a declared role bound to a component of another category (a hook to a
   resource's role), and project code that cannot be imported, are refused.
 - One icon at the canvas's top right, beside **Legend**, says how the session
-  stands: a green tick when nothing is wrong, a warning sign when there are
+  stands: a green tick when nothing is wrong, a neutral mark when what is left can
+  only be checked at launch (an import whose checkpoint a launch gives), a
+  warning sign when there are
   only warnings (a checkpoint import whose checkpoint is not there yet), an
   error sign when anything stops the launch (every red component, the session
   settings', and the edit's own: one that cannot be drawn yet, drawn as it last

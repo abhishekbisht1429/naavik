@@ -209,7 +209,9 @@ rest of the session is checked as for any session. An import whose
 checkpoint is not here (on the host, or chosen when the session starts) is
 a note, and so is each dependency on what it would bring (the canvas lists
 them as warnings); they are checked when the session is built. An import that
-is refused is one error, which names what in the session needed it.
+is refused is one error, which names what in the session needed it; its card
+on the canvas is red, and launching from there waits for it. One whose
+checkpoint a launch gives is listed there as not checked.
 
 When the session is built, before anything is constructed:
 

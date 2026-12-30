@@ -1411,7 +1411,8 @@ class SessionComponents:
                 previews.append(ImportPreview(
                     spec.key, spec.path, spec.checkpoint,
                     None if at_launch else f"{spec.key}: {why}",
-                    at_launch=why if at_launch else None, instance=known_instance(spec)))
+                    at_launch=why if at_launch else None, instance=known_instance(spec),
+                    refused=not isinstance(error, CheckpointUnreadable)))
                 if gaps is not None:
                     gaps.not_brought(spec, error)
                 continue
@@ -1431,7 +1432,7 @@ class SessionComponents:
             specs = parse_imports(raw)
         except ValueError as error:
             gaps.import_previews.append(ImportPreview(
-                IMPORT_COMPONENTS_KEY, (IMPORT_COMPONENTS_KEY,), None, str(error),
+                IMPORT_COMPONENTS_KEY, (IMPORT_COMPONENTS_KEY,), None, str(error), refused=True,
             ))
             return roots
 

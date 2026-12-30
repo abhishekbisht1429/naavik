@@ -208,6 +208,8 @@ class ImportPreviewView(FromDomain):
     #: What the session calls the resource it imports; None: not known until
     #: its checkpoint is read.
     instance: str | None = None
+    #: `problem` is the import's, not its checkpoint not being here: a launch refuses it.
+    refused: bool = False
 
 
 class ExecutionGraphView(FromDomain):

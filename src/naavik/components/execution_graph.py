@@ -149,7 +149,8 @@ class ImportedComponent:
 @dataclass(frozen=True)
 class ImportPreview:
     """One configured import, and why its instances are not planned, if so:
-    `problem`, its checkpoint cannot be read or used; `at_launch`, nothing is
+    `problem`, its checkpoint cannot be read here or (`refused`) it cannot
+    be imported as it is written, so a launch refuses it too; `at_launch`, nothing is
     wrong, a launch gives or finds its checkpoint (`ask_at_launch`, a launch's
     checkpoint not on this machine). `instance`: what the session calls the
     resource it imports, when that is known (not planned, only when its key
@@ -161,6 +162,7 @@ class ImportPreview:
     problem: str | None = None
     at_launch: str | None = None
     instance: str | None = None
+    refused: bool = False
 
 
 @dataclass(frozen=True)

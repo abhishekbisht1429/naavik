@@ -210,7 +210,7 @@ export function insertion(component: CatalogComponent, components: SessionCompon
 
 /** What fills a pin, in words. */
 export function describePin(pin: Pin): string {
-  if (pin.unavailable) return `${pin.filler} is unavailable in this preview.`;
+  if (pin.unavailable) return `wired to ${pin.filler}, which its import could not bring in here`;
   if (pin.atLaunch) return `wired to ${pin.filler}, brought in from the checkpoint a launch gives`;
   switch (pin.state) {
     case "wired":

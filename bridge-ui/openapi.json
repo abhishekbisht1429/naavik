@@ -19542,6 +19542,11 @@
               }
             ],
             "title": "Instance"
+          },
+          "refused": {
+            "type": "boolean",
+            "title": "Refused",
+            "default": false
           }
         },
         "type": "object",
@@ -19551,7 +19556,8 @@
           "checkpoint",
           "problem",
           "at_launch",
-          "instance"
+          "instance",
+          "refused"
         ],
         "title": "ImportPreviewView"
       },
