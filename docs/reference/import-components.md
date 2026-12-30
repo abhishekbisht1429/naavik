@@ -21,8 +21,9 @@ unavailable to the canvas is shown on its import entry.
 
 ```yaml
 import_components:
-  pooled_patch_transformer:                    # an instance of the source run
-    checkpoint: runs/pretrain/checkpoints/last # a checkpoint directory
+  from:
+    checkpoint: runs/pretrain/checkpoints/last   # a checkpoint directory
+    component_names: [pooled_patch_transformer]  # components of the source run
 
 role_bindings:
   model: backbone_with_head
@@ -39,8 +40,41 @@ each with its pretrained weights, each checkpointing its own.
 
 ## Keys
 
-Each key of `import_components` is the **component to import**, by its name
-in the source run:
+An entry under `from` lists the **components to import** from one checkpoint:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `checkpoint` | required | The source run's checkpoint directory, or a launch's checkpoint by reference (below) |
+| `component_names` | required | The components to import, by their names in the source run, each once |
+| `instance_name` | `imported` | The suffix every imported instance gets (below) |
+| `overwritten_dependencies` | `{}` | A dependency the source run gave its components -> this session's component (below) |
+
+Each component comes in with everything it was wired to. What several of them
+use comes in **once and stays shared**, as it was in the source run:
+
+```yaml
+import_components:
+  from:
+    checkpoint: runs/clip/checkpoints/last
+    component_names: [image_encoder, text_encoder]   # both wired to one `tokens`: one `tokens#imported`
+```
+
+`from` may also be a **list** of such entries, to import from several
+checkpoints. `instance_name` and `overwritten_dependencies` are for everything
+their entry brings in:
+
+```yaml
+import_components:
+  from:
+    - {checkpoint: runs/teacher/checkpoints/last, component_names: [encoder, head], instance_name: teacher}
+    - {checkpoint: runs/student/checkpoints/last, component_names: [encoder], instance_name: student}
+```
+
+A mission sets the checkpoint of an entry, for all its components, at
+`import_components.from.checkpoint`; in a list, an entry is picked by a value
+of its own: `import_components.from[instance_name=teacher].checkpoint`.
+
+A component is named by its name in the source run:
 
 - an instance name the source holds is that instance, exactly
   (`pooled_patch_transformer`, `imagenet#train`);
@@ -49,22 +83,35 @@ in the source run:
   takes it from the run that pretrained it and from a run that had itself
   imported it (which holds `pooled_patch_transformer#imported`) alike;
 - when the source holds several (`#teacher` and `#student`), the import is
-  refused, listing them: key it by the one to take.
+  refused, listing them: name the one to take.
 
 A name the source does not hold is an error listing what it holds, and a role
 of the source (`model`) is refused, naming the instance that role was bound
-to. What a key means never depends on the checkpoint: a free label is only
-read as one in the [deprecated form](#deprecated-labelled-imports), which
-says what to import with `resource`.
+to.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `checkpoint` | required | The source run's checkpoint directory, or a launch's checkpoint by reference (below) |
-| `instance_name` | `imported` | The suffix every imported instance gets (below) |
-| `overwritten_dependencies` | `{}` | A dependency the source run gave its components -> this session's component (below) |
+Imports are restored in the order they are listed, a list's entries in list
+order. Errors and each imported component's saved `imported_by` name an
+import `import_components.<key>`, or `import_components.<key>[<index>]` in a
+list. `import_components` cannot be changed by a session extension, and
+neither can an imported component.
 
-A key's value may also be a **list** of such mappings, to import the same
-source name from several checkpoints -- a teacher and a student, say:
+### One component, as the key
+
+An import of one component may instead be keyed by it, with the same settings
+but `component_names`:
+
+```yaml
+import_components:
+  pooled_patch_transformer:
+    checkpoint: runs/pretrain/checkpoints/last
+```
+
+What a key means never depends on the checkpoint: a free label is only read as
+one in the [deprecated form](#deprecated-labelled-imports), which says what to
+import with `resource`.
+
+A key's value may also be a list of such mappings, to import the same
+source name from several checkpoints:
 
 ```yaml
 import_components:
@@ -73,11 +120,8 @@ import_components:
     - {checkpoint: runs/student/checkpoints/last, instance_name: student}
 ```
 
-Imports are restored in the order they are listed, a list's entries in list
-order. Errors and each imported component's saved `imported_by` name an
-import `import_components.<key>`, or `import_components.<key>[<index>]` in a
-list. `import_components` cannot be changed by a session extension, and
-neither can an imported component.
+Two such entries of one checkpoint do not share what both use: they clash over
+its name. List both components in one entry under `from` instead.
 
 ### A launch's checkpoint by reference
 
@@ -87,7 +131,8 @@ complete checkpoint when the launch is compiled):
 
 ```yaml
 import_components:
-  pooled_patch_transformer:
+  from:
+    component_names: [pooled_patch_transformer]
     checkpoint: launch:pretrain-20261129T090000Z-0123456789ab/run/base/000@latest
 ```
 
@@ -99,7 +144,7 @@ offers **Choose a checkpoint…** beside every import's `checkpoint`, which
 writes such a reference. To fine-tune from each of several checkpoints, a
 mission's recipe takes them with
 [`from_mission`](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission)
-`into: {path: import_components.<name>.checkpoint}`, or a `vary` row lists
+`into: {path: import_components.from.checkpoint}`, or a `vary` row lists
 references.
 
 ### Adding one on the session canvas
@@ -139,7 +184,10 @@ one is `impl#imported` here whatever it was called there, and what the source
 run had imported with it (under the same suffix) drops it too. So this
 session's names, and the bindings written with them, stay the same whether
 its checkpoint is of the first run or of one that imported from it. Where two
-instances would then have one name, the longer name is kept.
+instances would then have one name, the longer name is kept. When the
+components an entry lists disagree -- what they share would get two names, or
+two instances would get one -- the entry is refused: list its components with
+their suffix in the source (`encoder#teacher`), which keeps it.
 
 `imported` is reserved: a name this session writes -- a configured key, a
 default component's binding, an `instance_name`, a component activated or
@@ -153,12 +201,14 @@ keeps it, but it is no longer offered as the only instance of its
 implementation. Rename it with another suffix.
 
 A name this session already configures, or that another import also brings
-in, is an error naming both. Two ways out:
+in, is an error naming both. The ways out:
 
 - overwrite it (`overwritten_dependencies`, below), when this session's
   component should serve instead;
 - give the import an `instance_name`. Two imports of one implementation -- a
-  teacher and a student -- need one each.
+  teacher and a student -- need one each;
+- when two imports of **one** checkpoint both bring it in, list their
+  components in one entry under `from`: it then comes in once.
 
 ## Reaching the imported components
 
@@ -223,8 +273,9 @@ checkpoint a launch gives is listed there as not checked.
 
 When the session is built, before anything is constructed:
 
-- a key the source does not hold, that several of its instances answer to, or
+- a name the source does not hold, that several of its instances answer to, or
   that is only a role of the source;
+- `component_names` that is empty, or lists one component twice;
 - an `overwritten_dependencies` key the import never reaches;
 - a hook or step: only resources are imported;
 - a `@singleton` component, and one that declares `@activates` companions

@@ -211,7 +211,7 @@ class PlanningGaps:
         _, suffix = parse_instance_name(target)
         alike = []
         for spec, error in self._not_brought:
-            if asked == spec.role or target == spec.instance:
+            if asked == spec.role or target in spec.instances:
                 return [(spec, error)]
             given = spec.rename_suffix
             if given is not None and suffix is not None and (suffix == given or suffix.startswith(f"{given}_")):
@@ -1371,13 +1371,12 @@ class SessionComponents:
         imports = []
         undrawn: set[str] = set()
 
-        def known_instance(spec):
-            """What an import not planned would be called, when no other instance is."""
-            name = spec.known_instance(self.registry)
-            if name in own or name in earlier or name in earlier_in_namespace or name in undrawn:
-                return None
-            undrawn.add(name)
-            return name
+        def known_instances(spec):
+            """What an import not planned would bring in by name: each one no other instance is called."""
+            names = tuple(name for name in spec.known_instances(self.registry)
+                          if not (name in own or name in earlier or name in earlier_in_namespace or name in undrawn))
+            undrawn.update(names)
+            return names
 
         for index, spec in enumerate(specs):
             # Roles are bound in listing order, each as soon as its import
@@ -1416,7 +1415,7 @@ class SessionComponents:
                 previews.append(ImportPreview(
                     spec.key, spec.path, spec.checkpoint,
                     None if at_launch else f"{spec.key}: {why}",
-                    at_launch=why if at_launch else None, instance=known_instance(spec),
+                    at_launch=why if at_launch else None, instances=known_instances(spec),
                     refused=not isinstance(error, CheckpointUnreadable)))
                 if gaps is not None:
                     gaps.not_brought(spec, error)
@@ -1426,7 +1425,7 @@ class SessionComponents:
             if not planned.spec.legacy:
                 earlier_in_namespace.update(planned.instances)
             if previews is not None:
-                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, instance=planned.root))
+                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, instances=planned.roots))
         self.imported.update(earlier)
         return imports
 
@@ -1446,10 +1445,15 @@ class SessionComponents:
                 path = previewed_checkpoint(spec.checkpoint, root, launch_checkpoints)
             except CheckpointAtLaunch:
                 # No checkpoint a launch gives makes up for a key that names no component.
-                if not spec.legacy and implementation_of(spec.name) not in registry:
+                unknown = [] if spec.legacy else [
+                    name for name in map(implementation_of, spec.resources) if name not in registry]
+                if unknown:
                     raise ValueError(
-                        f"{spec.key}: no component '{implementation_of(spec.name)}' is registered. An import is keyed "
-                        "by the component to import; an import label (the deprecated form) needs `resource: model`."
+                        f"{spec.key}: no component '{unknown[0]}' is registered. " + (
+                            "Its component_names are the components to import."
+                            if spec.component_names else
+                            "An import is keyed by the component to import; an import label (the deprecated form) "
+                            "needs `resource: model`.")
                     ) from None
                 raise
             try:
@@ -1706,8 +1710,8 @@ class SessionComponents:
                 f"{planned.spec.key}.role binds '{role}', which is also "
                 "configured as a component"
             )
-        bindings[role] = planned.root
-        self.import_bindings[role] = planned.root
+        (bindings[role],) = planned.roots     # a labelled import names one
+        self.import_bindings[role] = bindings[role]
         self.role_bindings = RoleBindings(
             bindings,
             dependency_bindings=self.role_bindings.instance_bindings,

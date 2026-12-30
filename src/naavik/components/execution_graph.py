@@ -167,17 +167,23 @@ class ImportPreview:
     `problem`, its checkpoint cannot be read here or (`refused`) it cannot
     be imported as it is written, so a launch refuses it too; `at_launch`, nothing is
     wrong, a launch gives or finds its checkpoint (`ask_at_launch`, a launch's
-    checkpoint not on this machine). `instance`: what the session calls the
-    resource it imports, when that is known (not planned, only when its key
-    is a registered component's: a label says nothing of what it imports)."""
+    checkpoint not on this machine). `instances`: what the session calls each
+    resource it imports, as far as that is known (not planned, only one named
+    by a registered component: a label says nothing of what it imports)."""
 
     entry: str
     path: tuple[str | int, ...]
     checkpoint: str | None
     problem: str | None = None
     at_launch: str | None = None
-    instance: str | None = None
+    instances: tuple[str, ...] = ()
     refused: bool = False
+
+    @property
+    def instance(self) -> str | None:
+        """The first of `instances`: the only one, but for an import that
+        lists several components."""
+        return next(iter(self.instances), None)
 
 
 @dataclass(frozen=True)
@@ -248,7 +254,8 @@ class ExecutionGraph:
                                 for item in data["role_bindings"]),
             consumer_bindings=tuple(ConsumerBinding(**item) for item in data["consumer_bindings"]),
             imported=tuple(ImportedComponent(**item) for item in data["imported"]),
-            import_previews=tuple(ImportPreview(**{**item, "path": tuple(item["path"])})
+            import_previews=tuple(ImportPreview(**{**item, "path": tuple(item["path"]),
+                                                   "instances": tuple(item.get("instances", ()))})
                                   for item in data.get("import_previews", ())),
             dataflow=tuple(DataflowKey(**{**item, "readers": tuple(item["readers"])})
                            for item in data["dataflow"]),

@@ -264,8 +264,8 @@ export function sessionsSharing(files: ConfigFileGraph, file: string, session: s
 
 /** What an import brings, or why it is not drawn (`problem`, a launch's too when `refused`; `at_launch`: a launch gives
  * its checkpoint); `instance`: what the session calls the resource it imports, when that is known. */
-export type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch" | "instance" | "refused">
-  & Partial<Pick<Model<"ImportPreviewView">, "at_launch" | "instance" | "refused">>;
+export type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch" | "instance" | "instances" | "refused">
+  & Partial<Pick<Model<"ImportPreviewView">, "at_launch" | "instance" | "instances" | "refused">>;
 
 /** The node of an import that is not drawn: the instance it brings in, when its name is known (it is wired by it). */
 export const undrawnId = (preview: ImportPreview) => preview.instance ?? `import:${preview.entry}`;

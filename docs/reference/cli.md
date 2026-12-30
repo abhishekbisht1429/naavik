@@ -273,7 +273,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `/deletions/{deletion}/files/{path}` | a file as the deletion removed it (`{path, text}`); `404` for a file it did not remove |
 | `POST /deletions/{deletion}/restore/plan`, `POST /deletions/{deletion}/restore` | what a restore brings back (`{deletion, files, launches, problems, restorable}`), then the restore (`201`, recorded with origin `restore`). Refused (`409 conflict`) when a file is at one of its paths or a launch is here again |
 | `POST /launched-files/bring-back`, `POST /launched-files/file-now` | a launch's file that is gone from the repository: brought back as the launch ran it (`{launch}`, `201 {path}`), or followed to the file it is now (`{launched, now}`, `204`: recorded as a move in its history) |
-| `/session-imports` | the JSON Schema of one `import_components` entry (`entry`), its `checkpoint` a checkpoint field (`x-naavik-checkpoint`) |
+| `/session-imports` | the JSON Schema of one `import_components` entry (`entry`; `from_entry`, of one under `from`), its `checkpoint` a checkpoint field (`x-naavik-checkpoint`) |
 | `/session-imports/components?checkpoint=` | the components an import of that checkpoint may name, each with what it `brings`; `problem` when it cannot be read, `at_launch` when a launch gives or finds it |
 | `/session-config` | what a `session_config` holds: the fields it must give (`required`), those it may give with their defaults (`optional`), and those of which it gives exactly one (`run_length`) |
 | `/project-layout`, `/session-types` | where new session and mission files go (the project file's `layout`, else `configs` and `missions`); the session types a new session may have |

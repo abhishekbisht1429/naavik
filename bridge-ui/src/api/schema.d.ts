@@ -6101,13 +6101,21 @@ export interface components {
             problem: string | null;
             /** At Launch */
             at_launch: string | null;
-            /** Instance */
-            instance: string | null;
+            /**
+             * Instances
+             * @default []
+             */
+            instances: string[];
             /**
              * Refused
              * @default false
              */
             refused: boolean;
+            /**
+             * Instance
+             * @description The first of `instances` (`ImportPreview.instance`); None: none is known.
+             */
+            readonly instance: string | null;
         };
         /**
          * ImportableComponentView
@@ -9177,6 +9185,10 @@ export interface components {
         SessionImportsView: {
             /** Entry */
             entry: {
+                [key: string]: unknown;
+            };
+            /** From Entry */
+            from_entry: {
                 [key: string]: unknown;
             };
         };
