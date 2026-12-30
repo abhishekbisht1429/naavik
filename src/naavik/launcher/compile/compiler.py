@@ -68,6 +68,7 @@ from naavik.launcher.config.requirements import (
     parse_requirements,
 )
 from naavik.launcher.config.names import mission_file_from_earlier
+from naavik.launcher.config.torch_builds import TORCH_BUILD, TORCH_BUILDS, pins_problem
 from naavik.launcher.config.schema import (
     WHOLE_POOL,
     CodeSource,
@@ -549,7 +550,8 @@ def compile_plan(
                      "session; remove it")
     requirements = _requirements(manifest, repository, sha, managed, profile, problems, notes)
     conda_packages = _conda_packages(manifest, profile, managed, problems, notes)
-    if not managed and (manifest.requirements or manifest.python_pin):
+    requirements_file = manifest.requirements_file(profile.env.torch_build)
+    if not managed and (requirements_file or manifest.python_pin):
         notes.append(f"host '{profile.name}' uses an existing environment: python_packages is checked, "
                      "and nothing of it is installed")
     expectation, python_problems = interpreter_expectation(
@@ -571,7 +573,8 @@ def compile_plan(
             "venv it would have no effect"
         )
     environment, setup_context = _environment(
-        manifest, profile, requirements, expectation, batch_id, batch_dir, fresh_env, conda_packages,
+        manifest, profile, requirements, requirements_file, expectation, batch_id, batch_dir, fresh_env,
+        conda_packages,
     )
     timeout, option_problems = parse_engine_options(manifest.engine_options)
     for problem in option_problems:
@@ -625,7 +628,7 @@ def compile_plan(
         for problem in facts_found.problems:
             problems.add(problem)
         _check_distributions(facts_found.distributions, environment, requirements, conda_packages,
-                             manifest, profile, problems, notes)
+                             requirements_file, profile, problems, notes)
         problems.raise_if_any()
 
     sessions = [session for _, _, _, _, session, *_ in tasks_raw]
@@ -939,7 +942,16 @@ def _requirements(manifest, repository, sha, managed, profile, problems, notes) 
         problems.add(f"host '{profile.name}' has no python_environment (hosts.yaml): set existing, venv or "
                      "conda there to launch on it")
         return None
-    if manifest.requirements is None:
+    build = profile.env.torch_build
+    file = manifest.requirements_file(build)
+    if file is None and build is not None:
+        having = ", ".join(sorted(manifest.torch_builds)) or "none"
+        problems.add(
+            f"host '{profile.name}' needs the torch build {build} (python_environment's {TORCH_BUILD}), and the "
+            f"project has no requirements file for it (python_packages.{TORCH_BUILDS}: {having}); "
+            f"`{COMMAND} --torch-build {build}` makes it and names it in naavik-project.yaml")
+        return None
+    if file is None:
         if managed:
             problems.add(
                 f"{_builds(profile)}, which needs python_packages.requirements_file and "
@@ -948,23 +960,28 @@ def _requirements(manifest, repository, sha, managed, profile, problems, notes) 
                 f"`{COMMAND}` makes the file and names it in naavik-project.yaml"
             )
         return None
-    raw = repository.read(sha, manifest.requirements)
+    setting = "requirements_file" if build is None else f"{TORCH_BUILDS}.{build}"
+    raw = repository.read(sha, file)
     if raw is None:
-        remedy = _on_disk(repository, manifest.requirements) or f"; `{COMMAND}` makes it"
-        problems.add(f"python_packages.requirements_file '{manifest.requirements}' does not exist at {sha[:12]}{remedy}")
+        remedy = _on_disk(repository, file) or f"; `{COMMAND}` makes it"
+        problems.add(f"python_packages.{setting} '{file}' does not exist at {sha[:12]}{remedy}")
         return None
     if reason := out_of_date(raw.decode(), repository.read(sha, PYPROJECT), manifest.python_pin):
-        stale = f"{manifest.requirements} is out of date at {sha[:12]}: {reason}; run: {COMMAND}"
+        stale = f"{file} is out of date at {sha[:12]}: {reason}; run: {COMMAND}"
         if managed:
             problems.add(stale)
             return None
         notes.append(stale)
     try:
-        return parse_requirements(raw.decode(), manifest.requirements)
+        requirements = parse_requirements(raw.decode(), file)
     except RequirementsError as error:
         for problem in error.problems:
             problems.add(problem)
         return None
+    if build is not None and (reason := pins_problem(requirements, build)):
+        problems.add(f"{file} (python_packages.{setting}) does not install the torch build {build}: {reason}")
+        return None
+    return requirements
 
 
 def _framework_expectation(manifest, requirements, managed, problems) -> dict:
@@ -996,7 +1013,7 @@ def _framework_expectation(manifest, requirements, managed, problems) -> dict:
 
 
 def _check_distributions(needed: dict[str, tuple[TaskDistribution, ...]], environment, requirements,
-                         conda_packages, manifest, profile, problems, notes) -> None:
+                         conda_packages, requirements_file, profile, problems, notes) -> None:
     """Refuse tasks whose components need an optional distribution the
     environment built for them would not install (only its requirements
     file's pins are installed, and its conda packages); an existing
@@ -1018,7 +1035,7 @@ def _check_distributions(needed: dict[str, tuple[TaskDistribution, ...]], enviro
         elif requirements is not None and canonicalize_name(item.name) not in installed:
             problems.add(
                 f"{users} needs the Python distribution '{item.name}', which the environment built for it "
-                f"would not have: python_packages.requirements_file '{manifest.requirements}' does not pin it. "
+                f"would not have: requirements file '{requirements_file}' does not pin it. "
                 f"Depend on naavik[{item.extra}] in pyproject.toml, then run: {COMMAND}")
 
 
@@ -1043,7 +1060,8 @@ def _conda_packages(manifest, profile, managed, problems, notes) -> tuple[str, .
     return wanted or profile.env.conda_packages
 
 
-def _environment(manifest, profile, requirements, expectation, batch_id, batch_dir, fresh_env, conda_packages):
+def _environment(manifest, profile, requirements, requirements_file, expectation, batch_id, batch_dir, fresh_env,
+                 conda_packages):
     env = profile.env
     hooks_setup = tuple(profile.hooks["common"]) + tuple(profile.hooks["setup"])
     if env.existing is not None:
@@ -1068,8 +1086,10 @@ def _environment(manifest, profile, requirements, expectation, batch_id, batch_d
         "interpreter": f"{location}/bin/python", "fresh": fresh_env,
         "backend": env.backend, "python_source": env.python_source,
         "python": manifest.python_pin, "conda_packages": list(conda_packages),
-        "requirements": manifest.requirements,
+        "requirements": requirements_file,
     }
+    if env.torch_build is not None:
+        environment[TORCH_BUILD] = env.torch_build
     if env.backend == "conda":      # not in its key: it does not change what is built
         environment["conda_executable"] = env.conda
     bootstrap, resolve_hooks = bootstrap_interpreter(env, manifest.python_pin, batch_dir)

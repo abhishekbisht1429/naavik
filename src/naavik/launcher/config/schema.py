@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from naavik.launcher.config.names import EarlierForm
+from naavik.launcher.config.torch_builds import TORCH_BUILD, TORCH_BUILDS, name_problem
 from naavik.launcher.errors import Item, Location, ProblemKind, Problems
 from naavik.launcher.names import check_command_argument, check_name
 
@@ -279,6 +280,8 @@ class EnvSettings:
     bootstrap_python: str | None = None
     #: The conda program (an absolute path); None: `conda`, on PATH.
     conda_executable: str | None = None
+    #: The torch build this host's GPUs need (`cu126`; `config/torch_builds.py`); None: the project's default.
+    torch_build: str | None = None
 
     @property
     def conda(self) -> str:
@@ -718,7 +721,7 @@ def _python_environment(reader: _Reader, local: bool, where, problems: Problems)
                           _INVALID, "conda_executable")
         return (EnvSettings(existing=_existing_environment(existing, local, where, problems),
                             conda_run=conda_run, conda_executable=executable), *nothing[1:])
-    allowed = {"directory", "build_on", "shell_commands_before_build"}
+    allowed = {"directory", "build_on", "shell_commands_before_build", TORCH_BUILD}
     if kind == "venv":
         allowed |= {"base_python"} | ({"bootstrap_interpreter", "activate_with_conda_run"} if earlier else set())
     else:
@@ -742,8 +745,12 @@ def _python_environment(reader: _Reader, local: bool, where, problems: Problems)
         elif base is not None:
             built._add(f"{at}.base_python must be uv or {{on_host: {{interpreter, identity}}}}; got {base!r}",
                        _INVALID, "base_python")
+    torch_build = built.get(TORCH_BUILD)
+    if torch_build is not None and (problem := name_problem(torch_build)):
+        built._add(f"{at}.{TORCH_BUILD} {problem}", _INVALID, TORCH_BUILD)
+        torch_build = None
     env = EnvSettings(
-        backend=kind, python_source=source, site_python_identity=identity,
+        torch_build=torch_build, backend=kind, python_source=source, site_python_identity=identity,
         conda_packages=built.strings("conda_packages"),
         conda_run=built.boolean("activate_with_conda_run", False), bootstrap_python=bootstrap,
         conda_executable=built.absolute_path("conda_executable") if kind == "conda" else None)
@@ -1011,6 +1018,7 @@ class MissionFile:
     source_url: str | None
     code_framework: str
     code_paths: tuple[str, ...]
+    #: Installed on hosts that name no torch build; ask `requirements_file` for a host's.
     requirements: str | None
     python_pin: str | None
     #: What a conda environment is created with besides Python.
@@ -1034,6 +1042,13 @@ class MissionFile:
     #: `after`: the missions (ids) whose jobs this one's wait for, on the
     #: same host; () = none.
     after: tuple[str, ...] = ()
+    #: Torch build -> the requirements file of the hosts that name it.
+    torch_builds: Mapping[str, str] = field(default_factory=dict)
+
+    def requirements_file(self, torch_build: str | None) -> str | None:
+        """The requirements file installed on a host whose torch build is
+        `torch_build` (None: it names none); None when there is none for it."""
+        return self.requirements if torch_build is None else self.torch_builds.get(torch_build)
 
 
 _PROFILE_KEY_MESSAGE = (
@@ -1353,8 +1368,9 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
             code_paths = tuple(posixpath.normpath(path) for path in paths)
 
     packages = _Reader(reader.get("python_packages", {}), _child(at, "python_packages"), problems,
-                       {"requirements_file", "python_version", "conda_packages"})
+                       {"requirements_file", "python_version", "conda_packages", TORCH_BUILDS})
     requirements = packages.string("requirements_file")
+    torch_builds = _torch_builds(packages, requirements)
     conda_packages = packages.strings("conda_packages")
     missing = [key for key in ("requirements_file", "python_version") if key not in packages.raw]
     advice = ()
@@ -1423,7 +1439,33 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
         description=reader.string("note"),
         renamed=tuple(renamed),
         after=after,
+        torch_builds=torch_builds,
     )
+
+
+def _torch_builds(packages: _Reader, default: str | None) -> dict[str, str]:
+    """`python_packages.torch_builds`: torch build -> its requirements file."""
+    raw = packages.get(TORCH_BUILDS, {})
+    where = packages.at(TORCH_BUILDS)
+    if not isinstance(raw, Mapping):
+        packages._add(f"{where} must be a mapping of torch builds to requirements files, such as "
+                      "{cu126: requirements/missions-cu126.txt}", _INVALID, TORCH_BUILDS)
+        return {}
+    files = _Reader(raw, where, packages.problems, set(raw))
+    found: dict[str, str] = {}
+    for build in raw:
+        if problem := name_problem(build):
+            files._add(f"{where}: each key {problem}", _INVALID, build)
+            continue
+        file = files.string(build, required=True)
+        if file is None:
+            continue
+        if file == default or file in found.values():
+            files._add(f"{where}.{build}: {file} is named twice; each torch build has a file of its own",
+                       _INVALID, build)
+            continue
+        found[build] = file
+    return found
 
 
 def _parse_after(raw, at, where: str, problems) -> tuple[str, ...]:

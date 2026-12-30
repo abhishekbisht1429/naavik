@@ -82,7 +82,7 @@ def _pythonpath(tree: Path, manifest, interpreter: str) -> list[str]:
     return paths
 
 
-def framework_mismatch(manifest, sha, managed, repository, framework: dict, tree: Path) -> str | None:
+def framework_mismatch(manifest, sha, managed, repository, profile, framework: dict, tree: Path) -> str | None:
     """Why the framework that checked is not the one the target will run."""
     if manifest.code_framework == "checkout":
         location = Path(framework.get("location") or "/")
@@ -93,12 +93,13 @@ def framework_mismatch(manifest, sha, managed, repository, framework: dict, tree
         return None                        # an existing environment is the target's own
     from naavik.launcher.config.requirements import parse_requirements
 
-    raw = repository.read(sha, manifest.requirements) if manifest.requirements else None
+    file = manifest.requirements_file(profile.env.torch_build)
+    raw = repository.read(sha, file) if file else None
     if raw is None:
         return None
     from naavik.distribution import framework_pins
 
-    pins = framework_pins(parse_requirements(raw.decode(), manifest.requirements))
+    pins = framework_pins(parse_requirements(raw.decode(), file))
     if len(pins) != 1:
         return None                        # the compiler reports this already
     pin, mine = pins[0], framework
@@ -193,7 +194,7 @@ def evaluate_batch(sha, manifest, managed, tasks, repository, profile):
                                    f"{completed.returncode}):\n{tail}")
             return result
         found = json.loads(answer.read_text())
-    mismatch = framework_mismatch(manifest, sha, managed, repository, found["framework"], tree)
+    mismatch = framework_mismatch(manifest, sha, managed, repository, profile, found["framework"], tree)
     if mismatch:
         result.problems.append(mismatch)
     elif note := checkout_note(manifest, managed, found["framework"]):
