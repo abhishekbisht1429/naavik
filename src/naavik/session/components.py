@@ -27,7 +27,7 @@ from naavik.components.base import (
 )
 from naavik.components.dependencies import dependency_declaration
 from naavik.components.config_schema import fields_without_default, has_all_defaults
-from naavik.components.execution_graph import ImportPreview
+from naavik.components.execution_graph import AwaitedDependency, ImportPreview
 from naavik.components.edges import (
     Edge,
     EdgeKind,
@@ -154,7 +154,9 @@ class PlanningGaps:
     `at_launch`, the same for an import whose checkpoint a launch gives or
     finds, where nothing is wrong; `import_refused`, the same for an import
     that is refused, whose error is the one to fix (`waiting_on`: that
-    import -> the dependencies left so). `imported_configs`, each imported
+    import -> the dependencies left so). `awaited`, consumer -> each of its
+    dependencies in `unavailable` or `at_launch`, with every import that may
+    bring what it is given. `imported_configs`, each imported
     instance -> the config its checkpoint rebuilds it with, when its session
     record can be read. `refused`, an instance -> why the session would not
     hold it as it is (planned all the same)."""
@@ -172,6 +174,7 @@ class PlanningGaps:
         self.at_launch: dict[str, dict[str, str]] = {}
         self.import_refused: dict[str, dict[str, str]] = {}
         self.waiting_on: dict[str, list[str]] = {}
+        self.awaited: dict[str, dict[str, AwaitedDependency]] = {}
         #: Each import that brought nothing in here, and why it did not.
         self._not_brought: list[tuple[Any, Exception]] = []
 
@@ -185,12 +188,14 @@ class PlanningGaps:
         """Note that nothing here fills `consumer`'s dependency `asked`, on
         `target`: for want of the import that would, when one of those not
         brought in is it, else `unfilled`, for `why`."""
-        found = self._import_bringing(asked, target)
-        if found is None:
+        found = self._imports_bringing(asked, target)
+        if not found:
             self.unfilled.setdefault(consumer, {})[asked] = why
             return
-        spec, error = found
+        spec, error = found[0]
         if isinstance(error, CheckpointUnreadable):
+            self.awaited.setdefault(consumer, {})[asked] = AwaitedDependency(
+                asked, target, tuple(each.key for each, _ in found))
             left = self.at_launch if isinstance(error, CheckpointAtLaunch) else self.unavailable
             why = f"{asked} points to '{target}', which is unavailable in this preview."
         else:
@@ -199,18 +204,18 @@ class PlanningGaps:
             self.waiting_on.setdefault(spec.key, []).append(f"{consumer} ({asked}: {target})")
         left.setdefault(consumer, {})[asked] = why
 
-    def _import_bringing(self, asked: str, target: str):
-        """Which import not brought in would fill `asked` with `target`: the
-        one binding it as its role or importing it by name, else one that
-        names what it brings in as `target` is named."""
+    def _imports_bringing(self, asked: str, target: str) -> list[tuple[Any, Exception]]:
+        """The imports not brought in that may fill `asked` with `target`: the
+        one binding it as its role or importing it by name, else every one
+        that names what it brings in as `target` is named."""
         _, suffix = parse_instance_name(target)
-        alike = None
+        alike = []
         for spec, error in self._not_brought:
             if asked == spec.role or target == spec.instance:
-                return spec, error
+                return [(spec, error)]
             given = spec.rename_suffix
             if given is not None and suffix is not None and (suffix == given or suffix.startswith(f"{given}_")):
-                alike = alike or (spec, error)
+                alike.append((spec, error))
         return alike
 
 

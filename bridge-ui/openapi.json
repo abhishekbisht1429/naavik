@@ -13927,6 +13927,32 @@
         "title": "AttemptView",
         "description": "One event file of a session: one launch of it (`reporting.Attempt`)."
       },
+      "AwaitedDependencyView": {
+        "properties": {
+          "asked": {
+            "type": "string",
+            "title": "Asked"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "imports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Imports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asked",
+          "target",
+          "imports"
+        ],
+        "title": "AwaitedDependencyView"
+      },
       "BandBucketView": {
         "properties": {
           "start": {
@@ -17577,6 +17603,14 @@
             "title": "Unavailable",
             "default": []
           },
+          "awaited": {
+            "items": {
+              "$ref": "#/components/schemas/AwaitedDependencyView"
+            },
+            "type": "array",
+            "title": "Awaited",
+            "default": []
+          },
           "default_config": {
             "anyOf": [
               {
@@ -17639,6 +17673,7 @@
           "config_problem",
           "unfilled",
           "unavailable",
+          "awaited",
           "default_config",
           "imported_config",
           "unplaced",

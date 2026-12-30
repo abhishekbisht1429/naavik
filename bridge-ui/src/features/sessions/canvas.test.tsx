@@ -1724,6 +1724,52 @@ describe("importing a component from another run's checkpoint", () => {
     await waitFor(() => expect(screen.queryByLabelText("Open import_components.vit_encoder", { selector: "button" })).toBeNull(), { timeout: 4000 });
   }, 25_000);
 
+  /** The saved session importing each of `imports` at launch, `train` wired to `patches#imported`, which they may bring. */
+  const awaiting = (...imports: string[]) => {
+    const { answer } = importBridge();
+    const entries = (SESSION as unknown as { entries: { key: string; node: unknown }[] }).entries;
+    const more = (mapping([["import_components", mapping(imports.map((name) =>
+      [name, mapping([["checkpoint", scalar("ask_at_launch", "str")]])]) as never)]] as never) as unknown as { entries: typeof entries }).entries;
+    const train = mapping([["clip", scalar("1.0", "float")], ["dependency_bindings", mapping([["encoder", scalar("patches#imported", "str")]])]] as never);
+    const session = { ...(SESSION as object), entries: [...entries.map((item) => (item.key === "train" ? { ...item, node: train } : item)), ...more] };
+    const graph = { ...GRAPH,
+      nodes: GRAPH.nodes.map((node) => (node.name === "train" ? { ...node, awaited: [
+        { asked: "encoder", target: "patches#imported", imports: imports.map((name) => `import_components.${name}`) }] } : node)),
+      import_previews: imports.map((name) => ({ entry: `import_components.${name}`, path: ["import_components", name], checkpoint: "ask_at_launch",
+        problem: null, at_launch: "its checkpoint is given at launch", instance: `${name}#imported` })) };
+    return renderAt(`/sessions/${FILE}`, (url, request) =>
+      url.pathname === `/api/v1/configs/${FILE}` ? json({ ...VIEW, session })
+        : url.pathname.endsWith("/execution-graph") && url.pathname !== "/api/v1/session-edits/execution-graph" ? json(graph)
+          : answer(url, request));
+  };
+  const notChecked = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /^Errors and warnings/ }));
+    return within(await screen.findByRole("region", { name: "Errors and warnings" })).findByRole("group", { name: "train: not checked" });
+  };
+
+  test("a part of the only import a launch gives is wired to its card, said to be unchecked, and taken out with it", async () => {
+    const { sent } = awaiting("vit_encoder");
+    expect(await screen.findByLabelText("Output vit_encoder#imported to train.encoder", {}, { timeout: 4000 })).toBeTruthy();
+    expect((await screen.findByLabelText("Pin train.encoder")).className).not.toContain("canvas-pin-connected");
+    expect((await notChecked()).textContent).toContain("encoder uses patches#imported, expected from import_components.vit_encoder");
+
+    fireEvent.click(await canvasNode("import_components.vit_encoder"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the import" }));
+    await waitFor(() => expect(lastEdit(sent).filter((item) => item.remove).map((item) => item.path).sort()).toEqual(
+      ["import_components.vit_encoder", "train.dependency_bindings.encoder"]), { timeout: 4000 });
+  }, 20_000);
+
+  test("a part either of two imports may bring has no wire, is said to be unchecked, and stays when one is taken out", async () => {
+    const { sent } = awaiting("vit_encoder", "adam");
+    expect((await notChecked()).textContent).toContain("expected from import_components.vit_encoder or import_components.adam");
+    expect(screen.queryByLabelText(/^Output .* to train\.encoder$/)).toBeNull();
+    expect((await screen.findByLabelText("Pin train.encoder")).className).not.toContain("canvas-pin-connected");
+
+    fireEvent.click(await canvasNode("import_components.vit_encoder"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the import" }));
+    await waitFor(() => expect(lastEdit(sent).filter((item) => item.remove).map((item) => item.path)).toEqual(["import_components.vit_encoder"]), { timeout: 4000 });
+  }, 20_000);
+
   test("an import under a label has no output, and offers to be named by its component", async () => {
     const { answer } = importBridge();
     const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {

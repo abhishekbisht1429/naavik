@@ -146,7 +146,8 @@ const KEY_PIN = 8;
 
 /** A node's "needs" pins, where the layout put them (down a step's and a
  * hook's sides, in the top half; along a resource's top): a ring whose colour
- * says how it is filled (PIN_COLOURS), glowing unless nothing fills it. And
+ * says how it is filled (PIN_COLOURS), glowing unless nothing fills it, or
+ * (dashed) an import not read here is only expected to. And
  * its outputs, a glowing ring per line out of it (in the bottom half; along a
  * resource's bottom), and an unlit one with a plus, what a new line is
  * dragged from. */
@@ -168,7 +169,7 @@ function Pins({ node }: { node: CanvasNode }) {
         return (
         <Tip key={pin.name} tip={needsTip(pin)}>
         <Handle id={pinHandle(pin.name)} type="target" position={point ? SIDES[point.side] : Position.Top}
-          aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className={pinClass(pin.state !== "unfilled" && !pin.unavailable)}
+          aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className={pinClass(pin.state !== "unfilled" && !pin.unavailable && !pin.expectedFrom)}
           isConnectable={!node.checkpointImport}
           onClick={(event) => {
             event.stopPropagation();
@@ -179,6 +180,7 @@ function Pins({ node }: { node: CanvasNode }) {
             ...(point ? alongSide(point) : { left: `${(100 * (at + 1)) / (pins.length + 1)}%` }),
             width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
             ...ring(pin.unavailable ? "var(--mantine-color-orange-5)" : PIN_COLOURS[pin.state]),
+            ...(pin.expectedFrom ? { borderStyle: "dashed" } : {}),
           }} />
         </Tip>
         );
@@ -304,6 +306,9 @@ const WIRE_LEGEND: [PinState, string][] = [
   ["auto", "filled automatically by the component of its name"],
   ["unfilled", "nothing fills it"],
 ];
+
+/** A wire from an import only expected to bring what is needed. */
+const EXPECTED_DASHES = "3 4";
 
 const LEGEND: [EdgeKind, string][] = [
   ["reads", "passes keys on (write pin to read pin; hover or click: which)"],
@@ -749,7 +754,7 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWi
       stroke: colour,
       strokeWidth: 2,
       ...(pinched ? { stroke: PINCHED_COLOUR } : {}),
-      strokeDasharray: pinched ? "5 4" : needs ? undefined : DASHES[edge.kind],
+      strokeDasharray: pinched ? "5 4" : edge.expected ? EXPECTED_DASHES : needs ? undefined : DASHES[edge.kind],
       opacity: faded ? 0.2 : edge.kind === "reads" && !lit ? 0.6 : 1,
     },
   };
@@ -1326,6 +1331,12 @@ export default function SessionCanvas({
                         <line x1={0} y1={4} x2={28} y2={4} stroke={NEEDS_COLOUR} strokeWidth={2.5} />
                       </svg>
                       <Text size="xs">from a component to what needs it</Text>
+                    </Group>
+                    <Group gap={6} wrap="nowrap">
+                      <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
+                        <line x1={0} y1={4} x2={28} y2={4} stroke={NEEDS_COLOUR} strokeWidth={2.5} strokeDasharray={EXPECTED_DASHES} />
+                      </svg>
+                      <Text size="xs">expected from an import, not checked until its checkpoint is read</Text>
                     </Group>
                     {WIRE_LEGEND.map(([state, label]) => (
                       <Group key={state} gap={6} wrap="nowrap">

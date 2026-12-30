@@ -3982,6 +3982,15 @@ export interface components {
             /** Damage */
             damage: string | null;
         };
+        /** AwaitedDependencyView */
+        AwaitedDependencyView: {
+            /** Asked */
+            asked: string;
+            /** Target */
+            target: string;
+            /** Imports */
+            imports: string[];
+        };
         /**
          * BandBucketView
          * @description A seed group in one bucket, each member counting once (`presentation.BandBucket`).
@@ -5401,6 +5410,11 @@ export interface components {
              * @default []
              */
             unavailable: string[];
+            /**
+             * Awaited
+             * @default []
+             */
+            awaited: components["schemas"]["AwaitedDependencyView"][];
             /** Default Config */
             default_config: {
                 [key: string]: unknown;

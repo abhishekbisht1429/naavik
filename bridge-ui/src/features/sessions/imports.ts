@@ -4,8 +4,9 @@
 import { type CatalogComponent, IMPORT_COMPONENTS } from "../configs/catalog";
 import { IMPORTED_SUFFIX, suffixProblem } from "../configs/InstanceName";
 import { addressOf, type ConfigNode, nodeAt, plainOf, type SessionComponent } from "../configs/session";
-import type { ImportPreview } from "./canvas";
-import { bindRole, type Changes, cleared, mergedChanges, unwiredFrom, type Wiring } from "./wiring";
+import type { Model } from "../../api/models";
+import { type ImportPreview, type ImportWire, undrawnId } from "./canvas";
+import { bindRole, type Changes, cleared, mergedChanges, type Pin, unwiredFrom, type Wiring } from "./wiring";
 
 /** An import to add: `component`, its instance name in the source run, from `checkpoint`; `suffix`: what this
  * session's instances of it are called (none: `imported`). */
@@ -89,11 +90,40 @@ export function importNamed(base: ConfigNode, session: ConfigNode, preview: Impo
 /** Whether `preview` is an import under a label: what it brings in is not told by its key, nor yet by its checkpoint. */
 export const isLabelled = (preview: ImportPreview) => preview.path.length === 2 && !preview.instance;
 
-/** The pins `wiring` fills with an import that is not drawn (`undrawn`), to be drawn as wires to its card. */
-export function importWiresOf(wiring: Pick<Wiring, "pins">, undrawn: ImportPreview[]): { consumer: string; pin: string; instance: string }[] {
-  const known = new Set(undrawn.flatMap((preview) => preview.instance ?? []));
-  return [...wiring.pins].flatMap(([consumer, pins]) => pins.flatMap((pin) =>
-    (pin.filler && known.has(pin.filler) ? [{ consumer, pin: pin.name, instance: pin.filler }] : [])));
+/** A graph's components, each with its dependencies on what imports not read here are to bring. */
+type Awaiting = { name: string; awaited?: Model<"AwaitedDependencyView">[] }[];
+
+/** `nodes`' dependencies on what an import in `undrawn` brings beside what it names, by consumer: which import it comes
+ * from is not said by its name, as it is for the one an import names. */
+export function expectedParts(nodes: Awaiting, undrawn: ImportPreview[]): Map<string, Model<"AwaitedDependencyView">[]> {
+  const named = new Set(undrawn.flatMap((preview) => preview.instance ?? []));
+  return new Map(nodes.flatMap((node) => {
+    const parts = (node.awaited ?? []).filter((item) => !named.has(item.target));
+    return parts.length > 0 ? [[node.name, parts] as const] : [];
+  }));
+}
+
+/** `pins` of a consumer whose dependencies in `parts` are expected from imports not read here. */
+export const withExpected = (pins: Pin[], parts: Model<"AwaitedDependencyView">[]): Pin[] => pins.map((pin) => {
+  const part = parts.find((item) => item.asked === pin.name && item.target === pin.filler);
+  return part ? { ...pin, expectedFrom: part.imports } : pin;
+});
+
+/** The instances only the imports `entries` may bring, of those `nodes` wait for: gone with those imports. */
+export const broughtOnlyBy = (nodes: Awaiting, entries: ReadonlySet<string>): string[] =>
+  [...new Set(nodes.flatMap((node) => (node.awaited ?? [])
+    .filter((item) => item.imports.every((entry) => entries.has(entry))).map((item) => item.target)))];
+
+/** The pins `wiring` fills with an import that is not drawn (`undrawn`), to be drawn as wires to its card: with what it
+ * names, or (`expected`) with what else it brings, when no other import may. */
+export function importWiresOf(wiring: Pick<Wiring, "pins">, undrawn: ImportPreview[]): ImportWire[] {
+  const named = new Set(undrawn.flatMap((preview) => preview.instance ?? []));
+  const cards = new Map(undrawn.map((preview) => [preview.entry, undrawnId(preview)]));
+  return [...wiring.pins].flatMap(([consumer, pins]) => pins.flatMap((pin): ImportWire[] => {
+    if (pin.filler && named.has(pin.filler)) return [{ consumer, pin: pin.name, instance: pin.filler }];
+    const card = pin.expectedFrom?.length === 1 ? cards.get(pin.expectedFrom[0]!) : undefined;
+    return card ? [{ consumer, pin: pin.name, instance: card, expected: true }] : [];
+  }));
 }
 
 /** Whether an import may name `component`: a resource that is not its run's alone. */

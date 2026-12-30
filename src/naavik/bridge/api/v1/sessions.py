@@ -122,6 +122,13 @@ class DependencyView(FromDomain):
     target: str
 
 
+class AwaitedDependencyView(FromDomain):
+    asked: str
+    target: str
+    #: The entries of the imports that may bring `target`.
+    imports: list[str]
+
+
 class ExecutionNodeView(FromDomain):
     """A component of the session (`execution_graph.ExecutionNode`)."""
 
@@ -148,6 +155,9 @@ class ExecutionNodeView(FromDomain):
     #: Each dependency on what an import brings from a checkpoint not
     #: readable here: known when the session is built (a warning).
     unavailable: list[str] = []
+    #: Each dependency on what an import brings from a checkpoint not read
+    #: here (a launch's too, where nothing is wrong), and which may bring it.
+    awaited: list[AwaitedDependencyView] = []
     #: A default instance the session does not write: the values it gets
     #: (writing its entry replaces them); None for anything else.
     default_config: dict[str, Any] | None = None

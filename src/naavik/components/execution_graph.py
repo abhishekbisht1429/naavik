@@ -36,6 +36,18 @@ class Dependency:
 
 
 @dataclass(frozen=True)
+class AwaitedDependency:
+    """A dependency on an instance an import would bring from a checkpoint
+    not read here: what is `asked`, the instance it is given (`target`), and
+    each import that may bring that (`imports`, their entries' keys): the one
+    importing it by that name, else every one that names what it brings so."""
+
+    asked: str
+    target: str
+    imports: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ExecutionNode:
     """One component of the session. `name` is its instance name, `id` its
     category and name (`Resource.data_manager#train`), `component` the
@@ -74,6 +86,9 @@ class ExecutionNode:
     #: checkpoint not readable here: whether it is filled is known when the
     #: session is built (a warning, not a problem); empty otherwise.
     unavailable: tuple[str, ...] = ()
+    #: Each such dependency, and the imports that may bring what it is
+    #: given; those of a checkpoint a launch gives too, where nothing is wrong.
+    awaited: tuple[AwaitedDependency, ...] = ()
     #: Why nothing orders this step (planned keeping invalid components: it
     #: runs first); None when something does, or for anything else.
     unplaced: str | None = None
@@ -219,6 +234,9 @@ class ExecutionGraph:
                 "writes": tuple(ContextKey(**key) for key in item["writes"]),
                 "unfilled": tuple(item.get("unfilled", ())),
                 "refused": tuple(item.get("refused", ())),
+                "unavailable": tuple(item.get("unavailable", ())),
+                "awaited": tuple(AwaitedDependency(**{**dependency, "imports": tuple(dependency["imports"])})
+                                 for dependency in item.get("awaited", ())),
             })
 
         return cls(

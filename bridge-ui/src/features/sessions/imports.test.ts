@@ -1,9 +1,10 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { type ConfigNode, nodeOf, plainOf, withOverrides, withoutOverride } from "../configs/session";
 import type { ImportPreview } from "./canvas";
-import { freeImportSuffix, importedName, importInsertion, importNamed, importRemoval, importSuffixProblem, namedToImport } from "./imports";
-import type { Changes } from "./wiring";
+import { broughtOnlyBy, expectedParts, freeImportSuffix, importedName, importInsertion, importNamed, importRemoval, importSuffixProblem, importWiresOf,
+  namedToImport, withExpected } from "./imports";
+import { type Changes, describePin, type Pin } from "./wiring";
 
 /** `session` once `changes` are made to it (nothing of it an earlier edit's). */
 const after = (session: ConfigNode, changes: Changes) => plainOf(withOverrides(session, changes.overrides)) as Record<string, unknown>;
@@ -71,4 +72,30 @@ test("a checkpoint's component is offered by its name alone, unless it holds sev
   const held = (...names: string[]) => namedToImport(names.map((name) => ({ name }))).map((item) => item.name);
   expect(held("net#imported", "head")).toEqual(["net", "head"]);
   expect(held("net#teacher", "net#student", "head#a")).toEqual(["net#teacher", "net#student", "head"]);
+});
+
+describe("what an import not read here is to bring beside what it names", () => {
+  const wired = (name: string, filler: string): Pin => ({ name, filler, category: "resource", local: true, description: null, state: "wired" });
+  const waits = (asked: string, target: string, ...names: string[]) => ({ asked, target, imports: names.map((name) => `import_components.${name}`) });
+  const [net, head] = [preview("net", { at_launch: "later", instance: "net#imported" }), preview("head", { at_launch: "later", instance: "head#imported" })];
+  const nodes = [{ name: "train", awaited: [waits("net", "net#imported", "net"), waits("block", "block#imported", "net"), waits("other", "other#imported", "net", "head")] }];
+
+  test("is expected from it, drawn as a wire from its card only when no other import may bring it", () => {
+    const parts = expectedParts(nodes, [net, head]).get("train")!;
+    expect(parts.map((part) => part.asked)).toEqual(["block", "other"]);                       // `net` is what an import names: known
+    const pins = withExpected([wired("net", "net#imported"), wired("block", "block#imported"), wired("other", "other#imported")], parts);
+    expect(importWiresOf({ pins: new Map([["train", pins]]) }, [net, head])).toEqual([
+      { consumer: "train", pin: "net", instance: "net#imported" },
+      { consumer: "train", pin: "block", instance: "net#imported", expected: true },
+    ]);
+    expect(describePin(pins[2]!)).toBe(
+      "wired to other#imported, expected from import_components.net or import_components.head: not checked until its checkpoint is read");
+    expect(withExpected([wired("block", "adam")], parts)[0]!.expectedFrom).toBeUndefined();       // wired elsewhere since
+  });
+
+  test("goes with it, unless another import may bring it", () => {
+    expect(broughtOnlyBy(nodes, new Set(["import_components.net"]))).toEqual(["net#imported", "block#imported"]);
+    expect(broughtOnlyBy(nodes, new Set(["import_components.net", "import_components.head"]))).toEqual(["net#imported", "block#imported", "other#imported"]);
+    expect(broughtOnlyBy(nodes, new Set(["import_components.head"]))).toEqual([]);
+  });
 });

@@ -114,6 +114,14 @@ are offered: the checkpoint given at launch must hold the one chosen, which
 only the launch can check. **Remove the import** in its card's
 dialog takes it out with every connection to what it brings in.
 
+Until the checkpoint is read here, only the component an import names is known
+by name. A connection to anything else it brings (`conv_patch_embedding#imported`,
+say) is shown as expected, not as made: a dashed wire from the import's card
+when no other import may bring it, a dashed pin, and a "not checked" line in
+the canvas's status naming each import that may. Removing the import takes out
+the connections only it may fill; one that another import may fill stays, and
+stays listed.
+
 An entry whose key is no component of the project (a
 [label](#deprecated-labelled-imports)) cannot be connected before its
 checkpoint is read, since nothing says what it imports; its dialog offers to

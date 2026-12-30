@@ -203,6 +203,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
                 refused=(*gaps.refused.get(node.name, ()), *found.refused.get(node.name, ())),
                 unavailable=(*gaps.unavailable.get(node.name, {}).values(),
                              *gaps.import_refused.get(node.name, {}).values()),
+                awaited=tuple(gaps.awaited.get(node.name, {}).values()),
                 unplaced=found.unplaced.get(node.name), default_config=default(node),
                 imported_config=gaps.imported_configs.get(node.name))
         for node in graph.nodes))

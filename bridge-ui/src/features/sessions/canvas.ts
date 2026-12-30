@@ -151,6 +151,8 @@ export interface CanvasEdge {
   onRequest: boolean;
   /** A "needs" edge's dependency, as its consumer declares it (its pin's name). */
   asked?: string;
+  /** From an import expected to bring what is needed, its checkpoint not read here: drawn dashed. */
+  expected?: boolean;
   /** Drawn only while one of its ends is pointed at: a hook's reads from
    * the steps it wraps, and a hook wrapping another (the frames show it). */
   whenPointed?: boolean;
@@ -283,6 +285,13 @@ type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_itera
     Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "unplaced" | "tier" | "default_config" | "imported_config" | "reads" | "writes">>)[];
 };
 
+export interface ImportWire {
+  consumer: string;
+  pin: string;
+  instance: string;
+  expected?: boolean;
+}
+
 export interface CanvasInput {
   graph: CanvasGraph;
   /** A fragment's dependencies use the same layout without execution lanes. */
@@ -303,8 +312,9 @@ export interface CanvasInput {
   unfilledRoles?: { name: string; category: "resource" | "hook" | "step"; neededBy?: string[] }[];
   /** Each instance's "needs" pins: its declared dependencies, by name. */
   pinsOf?: Map<string, string[]>;
-  /** Each pin wired to an import that is not drawn (`instance`: its `undrawnId`). */
-  importWires?: { consumer: string; pin: string; instance: string }[];
+  /** Each pin wired to an import that is not drawn (`instance`: its `undrawnId`); `expected`: to what else it brings,
+   * not to what it names. */
+  importWires?: ImportWire[];
   /** What is wrong with each instance (drawn red). */
   problemsOf?: Map<string, string[]>;
 }
@@ -472,6 +482,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     .map((consumer) => ({ source: consumer, target: `role:${role.name}`, kind: "requires", asked: role.name }))),
   // A wire to an import that is not drawn: the graph planned leaves it out.
   ...importWires.map(({ consumer, pin, instance }) => ({ source: consumer, target: instance, kind: "requires", asked: pin }))];
+  const expectedWires = new Set(importWires.flatMap((wire) => (wire.expected ? [`${wire.consumer}\u0000${wire.pin}`] : [])));
   const framedNames = new Set([...steps, ...iterationHooks]);
   const oriented = (edge: ExecutionGraph["edges"][number]) =>
     edge.kind === "reads" ? [edge.target, edge.source] as const : [edge.source, edge.target] as const;
@@ -975,6 +986,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       // What each needs is drawn, at its pin; what is brought along, when asked for.
       onRequest: kind === "companion" && !bothPanels,
       ...(kind === "requires" ? { asked: edge.asked } : {}),
+      ...(kind === "requires" && expectedWires.has(`${source}\u0000${edge.asked}`) ? { expected: true } : {}),
       ...(framed(source) && framed(target) && kind !== "requires" ? { whenPointed: true } : {}),
     });
   }

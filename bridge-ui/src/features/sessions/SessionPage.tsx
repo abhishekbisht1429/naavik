@@ -38,7 +38,7 @@ import { LaunchSession } from "./LaunchSession";
 import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS, undrawnId, undrawnImports } from "./canvas";
 import { ImportedConfig } from "./ImportedConfig";
 import { ImportLabel } from "./ImportLabel";
-import { importInsertion, importNamed, importRemoval, importWiresOf, isLabelled } from "./imports";
+import { broughtOnlyBy, expectedParts, importInsertion, importNamed, importRemoval, importWiresOf, isLabelled, withExpected } from "./imports";
 import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import type { Issue } from "./IssueStatus";
@@ -713,13 +713,17 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       }
     }
     if (drawnGraph) result.roles = rolesUsedIn(result.roles, drawnGraph);
-    // Filled by what an import that is not drawn brings in: its checkpoint cannot be read, or a launch gives it (nothing wrong).
+    for (const [consumer, parts] of expectedParts(drawnGraph?.nodes ?? [], undrawn)) {
+      result.pins.set(consumer, withExpected(result.pins.get(consumer) ?? [], parts));
+    }
+    // Filled by what an import that is not drawn brings in, its checkpoint not to be had (one a launch gives: nothing wrong).
     if (undrawn.length > 0) {
       const unread = new Set(undrawn.flatMap((preview) => (preview.problem && preview.instance ? [preview.instance] : [])));
-      const how = undrawn.some((preview) => preview.problem) ? { unavailable: true } : { atLaunch: true };
+      const troubled = new Set(undrawn.flatMap((preview) => (preview.problem ? [preview.entry] : [])));
+      const unavailable = (pin: Pin) => (pin.expectedFrom ? pin.expectedFrom.every((entry) => troubled.has(entry))
+        : pin.filler !== null && (unread.has(pin.filler) || (troubled.size > 0 && !result.categories.has(pin.filler))));
       for (const [consumer, pins] of result.pins) result.pins.set(consumer, pins.map((pin) =>
-        pin.filler && unread.has(pin.filler) ? { ...pin, unavailable: true }
-          : pin.filler && !result.categories.has(pin.filler) ? { ...pin, ...how } : pin));
+        unavailable(pin) ? { ...pin, unavailable: true } : pin));
     }
     return result;
   }, [current, drawnGraph, catalog, imported, unwritten]);
@@ -767,7 +771,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     if (previews.length > 0) {
       const entries = new Set(previews.map((preview) => preview.entry));
       apply(importRemoval(view.session, current.session, current.components, previews, [...previews.map(undrawnId),
-        ...(drawnGraph?.imported ?? []).filter(({ entry }) => entries.has(entry)).map(({ instance }) => instance)]));
+        ...(drawnGraph?.imported ?? []).filter(({ entry }) => entries.has(entry)).map(({ instance }) => instance),
+        ...broughtOnlyBy(drawnGraph?.nodes ?? [], entries)]));
     }
     for (const id of ids) {
       const removed = componentOf(id);
@@ -1017,6 +1022,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   for (const node of plannedGraph?.nodes ?? []) {
     for (const message of node.unavailable ?? []) {
       issues.push({ severity: "warning", subject: fixName(node.name), message, onOpen: () => openInstance(node.name) });
+    }
+  }
+  // What an import whose checkpoint a launch gives is expected to bring (none of them to be had: warned of above).
+  const troubledImports = new Set(undrawnImports(plannedGraph).flatMap((preview) => (preview.problem ? [preview.entry] : [])));
+  for (const [consumer, parts] of expectedParts(plannedGraph?.nodes ?? [], undrawnImports(plannedGraph))) {
+    for (const part of parts.filter((item) => item.imports.some((entry) => !troubledImports.has(entry)))) {
+      issues.push({ severity: "unchecked", subject: fixName(consumer), onOpen: () => openInstance(consumer),
+        message: `Not checked here: ${part.asked} uses ${part.target}, expected from ${part.imports.join(" or ")}. If that is not what brings it, choose another component.` });
     }
   }
   for (const node of layout?.nodes ?? []) {
