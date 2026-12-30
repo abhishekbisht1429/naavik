@@ -14,6 +14,7 @@ import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 import { drawnBefore, keysSummary } from "./SessionCanvas";
+import { nodeOf } from "../configs/session";
 import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, headOf, RIBBON_TITLE, RUN_ORDER, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
 import { crossings, overlaps, type Point, LINE_GAP, routeAfter, sharedLength } from "./routes";
 import { scopeOf } from "./SessionPage";
@@ -1069,6 +1070,18 @@ describe("the canvas's status", () => {
     expect(within(dialog).queryByText("Checkpoint unavailable")).toBeNull();
   }, 15_000);
 
+  test("a refused import of several components is said once, on each of their cards", async () => {
+    const problem = "import_components.from: the checkpoint has no component 'net'; it holds ['head']";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, import_previews: [
+      { entry: "import_components.from", path: ["import_components", "from"], checkpoint: "runs/a", problem,
+        instances: ["net#imported", "head#imported"], refused: true }] })));
+    fireEvent.click(await status("1 error"));
+    const refused = within(await list()).getByRole("group", { name: "net#imported, head#imported: errors" });
+    expect(within(refused).getByText(problem)).toBeTruthy();
+    for (const name of ["net#imported", "head#imported"]) expect(await canvasNode(name)).toBeTruthy();
+    expect(screen.getAllByText("Import refused")).toHaveLength(2);
+  }, 15_000);
+
   test("a dependency on what an unreadable checkpoint would bring is a warning, not an error", async () => {
     const message = "net points to 'model#teacher', which is unavailable in this preview.";
     renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
@@ -1648,15 +1661,16 @@ describe("importing a component from another run's checkpoint", () => {
             : { components: [], problem: "import_components.checkpoint does not exist: runs/gone", at_launch: null });
       }
       const overrides = (request.body as { overrides?: Sentable[] } | undefined)?.overrides ?? [];
-      const added = overrides.find((item) => item.path === "import_components.vit_encoder")?.value_yaml;
+      const added = overrides.find((item) => item.path === "import_components.from")?.value_yaml;
+      const names = added ? (JSON.parse(added) as { component_names: string[] }).component_names : [];
       const wired = overrides.find((item) => item.path === "train.dependency_bindings.encoder")?.value?.text;
       if (url.pathname === "/api/v1/session-edits/execution-graph") return json({ ...GRAPH, import_previews: added ? [
-        { entry: "import_components.vit_encoder", path: ["import_components", "vit_encoder"], checkpoint: "ask_at_launch", problem: null,
-          at_launch: "its checkpoint is given at launch", instance: "vit_encoder#imported" }] : [] });
+        { entry: "import_components.from", path: ["import_components", "from"], checkpoint: "ask_at_launch", problem: null,
+          at_launch: "its checkpoint is given at launch", instances: names.map((name) => `${name}#imported`) }] : [] });
       if (url.pathname === "/api/v1/configs/resolve") {
         const entries = (SESSION as unknown as { entries: { key: string; node: unknown }[] }).entries;
         const more = (mapping([
-          ...(added ? [["import_components", mapping([["vit_encoder", mapping([["checkpoint", scalar("ask_at_launch", "str")]])]])] as [string, unknown]] : []),
+          ...(added ? [["import_components", mapping([["from", nodeOf(JSON.parse(added))]] as never)] as [string, unknown]] : []),
         ] as never) as unknown as { entries: typeof entries }).entries;
         const train = mapping([["clip", scalar("1.0", "float")],
           ...(wired ? [["dependency_bindings", mapping([["encoder", scalar(wired, "str")]])] as [string, unknown]] : [])] as never);
@@ -1696,9 +1710,35 @@ describe("importing a component from another run's checkpoint", () => {
     fireEvent.click(insert);
     await waitFor(() => expect(lastEdit(sent)).toHaveLength(1), { timeout: 4000 });
     const [added] = lastEdit(sent);
-    expect(added!.path).toBe("import_components.vit_encoder");
-    expect(JSON.parse(added!.value_yaml!)).toEqual({ checkpoint: "runs/a", instance_name: "teacher" });
+    expect(added!.path).toBe("import_components.from");
+    expect(JSON.parse(added!.value_yaml!)).toEqual({ checkpoint: "runs/a", component_names: ["vit_encoder"], instance_name: "teacher" });
   }, 20_000);
+
+  test("several components of a checkpoint are imported together, each drawn, and one is taken out alone", async () => {
+    const { answer } = importBridge();
+    const { sent } = renderAt(`/sessions/${FILE}`, answer);
+    const picker = await openImport();
+    fireEvent.click(within(picker).getByRole("button", { name: "ask the checkpoint at launch" }));
+    const card = async (name: string) => within(picker).findByRole("button", { name }, { timeout: 4000 });
+    for (const name of ["vit_encoder", "adam"]) fireEvent.click(await card(name));
+    expect((await card("vit_encoder")).getAttribute("aria-pressed")).toBe("true");
+    expect(within(picker).getByLabelText("Instance name").textContent).toContain("vit_encoder#imported, adam#imported");
+    fireEvent.click(await card("adam"));
+    expect(within(picker).getByLabelText("Instance name").textContent).not.toContain("adam");
+    fireEvent.click(await card("adam"));
+    fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+    await waitFor(() => expect(JSON.parse(lastEdit(sent)[0]!.value_yaml!)).toEqual(
+      { checkpoint: "ask_at_launch", component_names: ["vit_encoder", "adam"] }), { timeout: 4000 });
+
+    expect(await canvasNode("vit_encoder#imported")).toBeTruthy();
+    fireEvent.click(await canvasNode("adam#imported"));
+    const dialog = await screen.findByRole("dialog", { name: "adam#imported" });
+    expect(within(dialog).getByLabelText("Imported together").textContent).toContain("with vit_encoder#imported");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove this component" }));
+    await waitFor(() => expect(JSON.parse(lastEdit(sent)[0]!.value_yaml!).component_names).toEqual(["vit_encoder"]), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByLabelText("Open adam#imported", { selector: "button" })).toBeNull(), { timeout: 4000 });
+    expect(await canvasNode("vit_encoder#imported")).toBeTruthy();
+  }, 25_000);
 
   test("asked at launch: one of the project's resources is chosen, connected like any other, and taken out with its wire", async () => {
     const { answer } = importBridge();
@@ -1710,7 +1750,7 @@ describe("importing a component from another run's checkpoint", () => {
     fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
 
     // Its card has the output a wire is dragged from, and a pin offers it.
-    expect(await canvasNode("import_components.vit_encoder")).toBeTruthy();
+    expect(await canvasNode("vit_encoder#imported")).toBeTruthy();
     expect(await screen.findByLabelText("Output vit_encoder#imported")).toBeTruthy();
     fireEvent.click(await screen.findByLabelText("Pin train.encoder"));
     const pin = await screen.findByRole("dialog", { name: /train needs encoder|encoder/ });
@@ -1719,9 +1759,9 @@ describe("importing a component from another run's checkpoint", () => {
     await waitFor(() => expect(lastEdit(sent)).toContainEqual({ path: "train.dependency_bindings.encoder", value: { text: "vit_encoder#imported", tag: "str" } }), { timeout: 4000 });
     expect(await screen.findByLabelText("Output vit_encoder#imported to train.encoder", {}, { timeout: 4000 })).toBeTruthy();
 
-    fireEvent.click(await canvasNode("import_components.vit_encoder"));
+    fireEvent.click(await canvasNode("vit_encoder#imported"));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the import" }));
-    await waitFor(() => expect(screen.queryByLabelText("Open import_components.vit_encoder", { selector: "button" })).toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByLabelText("Open vit_encoder#imported", { selector: "button" })).toBeNull(), { timeout: 4000 });
   }, 25_000);
 
   /** The saved session importing each of `imports` at launch, `train` wired to `patches#imported`, which they may bring. */
@@ -1789,7 +1829,7 @@ describe("importing a component from another run's checkpoint", () => {
     fireEvent.click(within(label).getByRole("button", { name: "Import it by this name" }));
     await waitFor(() => expect(lastEdit(sent)).toEqual([
       { path: "import_components.pretrained", remove: true },
-      { path: "import_components.vit_encoder", value_yaml: JSON.stringify({ checkpoint: "ask_at_launch" }) }]), { timeout: 4000 });
+      { path: "import_components.from", value_yaml: JSON.stringify({ checkpoint: "ask_at_launch", component_names: ["vit_encoder"] }) }]), { timeout: 4000 });
   }, 20_000);
 });
 

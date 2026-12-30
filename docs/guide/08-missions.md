@@ -960,7 +960,8 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   that copy lacks is reported as missing there, not as one the training
   never wrote. The source's receipt must be on this machine.
 - **Fine-tuning from each checkpoint.** In a training session, `into`
-  must be an import's checkpoint (`{path: import_components.<name>.checkpoint}`):
+  must be an import's checkpoint (`{path: import_components.from.checkpoint}`,
+  or `import_components.<name>.checkpoint`):
   each checkpoint chosen makes one fine-tune starting from it. The receipt
   then names the source in `trained_from`, not `source_missions`
   ([below](#starting-from-another-launchs-checkpoint-a-checkpoint-reference)).
@@ -1052,7 +1053,8 @@ may name a launch's checkpoint instead of a path:
 
 ```yaml
 import_components:
-  pooled_patch_transformer:
+  from:
+    component_names: [pooled_patch_transformer]
     checkpoint: launch:pretrain-20261129T090000Z-0123456789ab/run/base/000@2000   # or @latest
 ```
 

@@ -21,7 +21,7 @@ import { useGeneratedMissionFiles } from "../missions/launchedFiles";
 import { Loading } from "../../ui/Loading";
 import { placeOf } from "../configs/AddComponent";
 import { freeInstanceName } from "../configs/InstanceName";
-import { type CatalogComponent, catalogQuery, importEntrySchema, useCatalog } from "../configs/catalog";
+import { type CatalogComponent, catalogQuery, importEntrySchema, servedImportEntry, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { HistoryButton } from "../configs/ConfigHistory";
@@ -35,10 +35,10 @@ import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
-import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS, undrawnId, undrawnImports } from "./canvas";
+import { type CanvasNode, canvasLayout, componentProblems, originFiles, namedBy, sessionsSharing, SETTINGS, undrawnIds, undrawnImports, undrawnLabel, undrawnTitle } from "./canvas";
 import { ImportedConfig } from "./ImportedConfig";
 import { ImportLabel } from "./ImportLabel";
-import { broughtOnlyBy, expectedParts, importInsertion, importNamed, importRemoval, importWiresOf, isLabelled, withExpected } from "./imports";
+import { expectedParts, goneWith, importInsertion, importNamed, importRemoval, importWiresOf, isLabelled, withExpected } from "./imports";
 import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import type { Issue } from "./IssueStatus";
@@ -202,12 +202,14 @@ function ComponentDialog({
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
   const entry = node.entry ? addressOf(node.entry) : null;
   const checkpoint = node.checkpointImport;
+  // The others its import names: its checkpoint and its suffix are theirs too.
+  const together = node.importedWith ? [] : namedBy(checkpoint).filter((name) => name !== node.id);
   const importEntry = checkpoint && nodeAt(current.session, checkpoint.path);
   const importFields = importEntry && importEntry.kind === "mapping"
     ? new Set(importEntry.entries.map(({ key }) => key)) : new Set<string>();
   const legacy = ["resource", "role", "suffix"].some((field) => importFields.has(field));
   const importSchema: Schema | undefined = checkpoint && checkpoint.path.length > 1
-    ? importEntrySchema(catalog.importEntry, legacy) : undefined;
+    ? importEntrySchema(servedImportEntry(catalog, checkpoint.path), legacy) : undefined;
   const sharing = node.origin && files ? sessionsSharing(files, node.origin, view.path) : [];
   // What is wrong with it, as its red badge says; less what the form shows at one of its fields.
   const atFields = new Set(problems.filter((problem) => entry && problem.location?.path
@@ -250,6 +252,11 @@ function ComponentDialog({
           <>
             {checkpoint.problem && !checkpoint.refused && <Alert color="orange" title="Checkpoint unavailable">{checkpoint.problem}</Alert>}
             {checkpoint.at_launch && <Text size="sm" style={{ overflowWrap: "anywhere" }}>{checkpoint.at_launch.charAt(0).toUpperCase() + checkpoint.at_launch.slice(1)}.</Text>}
+            {together.length > 0 && (
+              <Text size="sm" aria-label="Imported together" style={{ overflowWrap: "anywhere" }}>
+                Imported together with {together.join(", ")}: the values below are for all of them.
+              </Text>
+            )}
             {onNameImport && importEntry && (
               <ImportLabel label={String(checkpoint.path[1])} checkpoint={checkpoint.checkpoint ?? ""} query={catalogQuery(current.session)}
                 catalog={registered} onName={onNameImport} />
@@ -310,7 +317,7 @@ function ComponentDialog({
         <Group justify={onRemove ? "space-between" : "flex-end"}>
           {onRemove && (
             <Button variant="light" color="red" onClick={onRemove}>
-              {checkpoint ? "Remove the import" : "Remove from the session"}
+              {!checkpoint ? "Remove from the session" : together.length > 0 ? "Remove this component" : "Remove the import"}
             </Button>
           )}
           <Button variant="default" onClick={onClose}>
@@ -692,7 +699,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     }));
     // An import not drawn is wired by the name of what it brings in, when that is known.
     const undrawn = undrawnImports(drawnGraph);
-    for (const preview of undrawn) if (preview.instance) present.set(preview.instance, "resource");
+    for (const instance of undrawn.flatMap(namedBy)) present.set(instance, "resource");
     const recordedRoles = new Map((drawnGraph?.role_bindings ?? [])
       .filter(({ target }) => imported.has(target)).map(({ role, target }) => [role, target]));
     const result = wiringOf([...current.components, ...unwritten], current.session, catalog, present, recordedRoles);
@@ -718,7 +725,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     }
     // Filled by what an import that is not drawn brings in, its checkpoint not to be had (one a launch gives: nothing wrong).
     if (undrawn.length > 0) {
-      const unread = new Set(undrawn.flatMap((preview) => (preview.problem && preview.instance ? [preview.instance] : [])));
+      const unread = new Set(undrawn.flatMap((preview) => (preview.problem ? namedBy(preview) : [])));
       const troubled = new Set(undrawn.flatMap((preview) => (preview.problem ? [preview.entry] : [])));
       const unavailable = (pin: Pin) => (pin.expectedFrom ? pin.expectedFrom.every((entry) => troubled.has(entry))
         : pin.filler !== null && (unread.has(pin.filler) || (troubled.size > 0 && !result.categories.has(pin.filler))));
@@ -729,7 +736,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   }, [current, drawnGraph, catalog, imported, unwritten]);
   const importing = useMemo(() => ({
     query: catalogQuery(view.session),
-    taken: new Set([...current.components.map((item) => item.instance), ...imported, ...undrawnImports(drawnGraph).map(undrawnId)]),
+    taken: new Set([...current.components.map((item) => item.instance), ...imported, ...undrawnImports(drawnGraph).flatMap(undrawnIds)]),
     campaign: sharedFiles.campaign?.name,
   }), [view.session, current.components, imported, drawnGraph, sharedFiles]);
   // Dependencies added from a pin, each for its consumer (the canvas draws them above it).
@@ -765,14 +772,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     onRole: setRoleOpen,
   };
   const nodeOfInstance = (id: string) => layout?.nodes.find((node) => node.id === id);
-  /** The components `ids`, or the imports they are of with all those bring in, taken out of the session. */
+  /** The components `ids`, those imported with all that only they bring in, taken out of the session. */
   const takeOut = (ids: string[]) => {
     const previews = ids.flatMap((id) => nodeOfInstance(id)?.checkpointImport ?? []);
     if (previews.length > 0) {
-      const entries = new Set(previews.map((preview) => preview.entry));
-      apply(importRemoval(view.session, current.session, current.components, previews, [...previews.map(undrawnId),
-        ...(drawnGraph?.imported ?? []).filter(({ entry }) => entries.has(entry)).map(({ instance }) => instance),
-        ...broughtOnlyBy(drawnGraph?.nodes ?? [], entries)]));
+      apply(importRemoval(view.session, current.session, current.components, previews, goneWith(drawnGraph, previews, ids)));
     }
     for (const id of ids) {
       const removed = componentOf(id);
@@ -856,7 +860,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     const settings = [...(plannedGraph?.problems ?? []), ...current.launch_problems.map((problem) => problem.message)];
     if (settings.length) found.set(SETTINGS, settings);
     for (const preview of undrawnImports(plannedGraph)) {
-      if (preview.refused && preview.problem) found.set(undrawnId(preview), [preview.problem]);
+      if (preview.refused && preview.problem) for (const id of undrawnIds(preview)) found.set(id, [preview.problem]);
     }
     for (const item of notDrawn) {
       if (found.has(item.instance)) continue;
@@ -889,8 +893,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     [drawnGraph, drawnFrom, view.path, view.session, files.data, overrides, faulty, wiring],
   );
   /** What a red component is called where it is listed to be fixed. */
-  const fixName = (instance: string) => (instance === SETTINGS ? "session settings"
-    : undrawnImports(plannedGraph).find((preview) => undrawnId(preview) === instance)?.entry ?? instance);
+  const fixName = (instance: string) => {
+    if (instance === SETTINGS) return "session settings";
+    const preview = undrawnImports(plannedGraph).find((item) => undrawnIds(item).includes(instance));
+    return preview ? undrawnLabel(preview, instance) : instance;
+  };
   // A component opened by its instance: its node, or (not drawn) one standing for it.
   const openInstance = (instance: string) => {
     const drawn = instance === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === instance);
@@ -914,8 +921,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       setOpen(node);
     }
   }, [focus, layout]);
+  // One of an import, called otherwise since (its suffix was changed): the one of that component, else another of it.
+  const ofItsImport = open?.checkpointImport ? layout?.nodes.filter((item) => item.checkpointImport && !item.importedWith
+    && item.checkpointImport.entry === open.checkpointImport?.entry) ?? [] : [];
   const openNode = open && ((open.id === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === open.id)
-    ?? layout?.nodes.find((item) => item.checkpointImport && !item.importedWith && item.checkpointImport.entry === open.checkpointImport?.entry)) ?? open);
+    ?? ofItsImport.find((item) => item.component === open.component) ?? ofItsImport[0]) ?? open);
   const openEntry = useMemo(() => {
     const item = openNode && !openNode.entry ? unwritten.find((each) => each.instance === openNode.id) : undefined;
     if (!openNode || !item) return undefined;
@@ -1005,8 +1015,13 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // dependency on what it would bring (known when the session is built; a launch does not wait for it).
   // Not checked: an import whose checkpoint a launch gives, with nothing wrong.
   const editError = editing && edited.error ? String((edited.error as { message?: string }).message ?? edited.error) : null;
-  const issues: Issue[] = [...faulty].flatMap(([instance, messages]) => messages.map((message) => (
-    { severity: "error" as const, subject: fixName(instance), message, onOpen: () => openInstance(instance) })));
+  const issues: Issue[] = [...faulty].flatMap(([instance, messages]) => {
+    // A refused import is red on each component it names, and said once.
+    const refused = undrawnImports(plannedGraph).find((preview) => preview.refused && undrawnIds(preview).includes(instance));
+    if (refused && undrawnIds(refused)[0] !== instance) return [];
+    return messages.map((message) => ({ severity: "error" as const, subject: refused ? undrawnTitle(refused) : fixName(instance), message,
+      onOpen: () => openInstance(instance) }));
+  });
   const listed = new Set(issues.map((issue) => issue.message));
   const ofTheEdit = (summary: string, message: string) => {
     // A component's error the edit's check says too, with what more it knows (what needed a refused import).
@@ -1025,17 +1040,25 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     }
   }
   // What an import whose checkpoint a launch gives is expected to bring (none of them to be had: warned of above).
+  const importTitles = new Map(undrawnImports(plannedGraph).map((preview) => [preview.entry, undrawnTitle(preview)]));
   const troubledImports = new Set(undrawnImports(plannedGraph).flatMap((preview) => (preview.problem ? [preview.entry] : [])));
   for (const [consumer, parts] of expectedParts(plannedGraph?.nodes ?? [], undrawnImports(plannedGraph))) {
     for (const part of parts.filter((item) => item.imports.some((entry) => !troubledImports.has(entry)))) {
       issues.push({ severity: "unchecked", subject: fixName(consumer), onOpen: () => openInstance(consumer),
-        message: `Not checked here: ${part.asked} uses ${part.target}, expected from ${part.imports.join(" or ")}. If that is not what brings it, choose another component.` });
+        message: `Not checked here: ${part.asked} uses ${part.target}, expected from ${part.imports.map((entry) => importTitles.get(entry) ?? entry).join(" or ")}. If that is not what brings it, choose another component.` });
     }
   }
+  // Said once for an import, whatever it names.
+  const saidOf = new Set<string>();
   for (const node of layout?.nodes ?? []) {
-    const { problem, at_launch, refused } = node.checkpointImport ?? {};
-    if (problem && !refused) issues.push({ severity: "warning", subject: node.label, message: problem, onOpen: () => setOpen(node) });
-    if (at_launch) issues.push({ severity: "unchecked", subject: node.label, message: `Not checked here: ${at_launch}.`, onOpen: () => setOpen(node) });
+    const preview = node.checkpointImport;
+    if (!preview || saidOf.has(preview.entry)) continue;
+    const { problem, at_launch, refused } = preview;
+    if (!problem && !at_launch) continue;
+    saidOf.add(preview.entry);
+    const subject = undrawnTitle(preview);
+    if (problem && !refused) issues.push({ severity: "warning", subject, message: problem, onOpen: () => setOpen(node) });
+    if (at_launch) issues.push({ severity: "unchecked", subject, message: `Not checked here: ${at_launch}.`, onOpen: () => setOpen(node) });
   }
   // While a change is still being checked, saved or read again, the status keeps what it last knew.
   const shownIssues = useHeldWhile(issues, edit !== settledEdit || waiting || resolved.isFetching || edited.isFetching
@@ -1270,10 +1293,10 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         }}
         importing={importing}
         onImport={(added) => {
-          const { instance, changes } = importInsertion(current.session, added);
+          const { instances, changes } = importInsertion(current.session, added);
           apply(changes);
-          setAddedFor((items) => ({ ...items, [instance]: "" }));
-          fillAsked(instance);
+          setAddedFor((items) => ({ ...items, ...Object.fromEntries(instances.map((instance) => [instance, ""])) }));
+          fillAsked(instances[0]!);
           setPicker(null);
         }}
       />

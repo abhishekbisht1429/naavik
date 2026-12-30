@@ -35,8 +35,9 @@ half of the encoder frozen and a lower learning rate for the rest:
 
 ```yaml
 import_components:
-  pretrain_model:                                # that run's model instance
+  from:
     checkpoint: runs/pretrain/checkpoints/last   # a checkpoint directory
+    component_names: [pretrain_model]            # that run's model instance
 
 role_bindings:                                   # roles the session shares
   model: backbone_with_head

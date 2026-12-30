@@ -29,10 +29,18 @@ export interface Catalog {
   elsewhere?: { sessionType: string; names: string[] } | null;
   /** One `import_components` entry (`/session-imports`; its checkpoint a checkpoint field); undefined: not known yet. */
   importEntry?: Schema;
+  /** An entry under `import_components.from`, which lists the components it imports. */
+  importFromEntry?: Schema;
 }
 
 /** The session's mapping of what it imports from other runs' checkpoints. */
 export const IMPORT_COMPONENTS = "import_components";
+/** Its key whose entries each list the components they import (any other key is the one component it imports). */
+export const IMPORT_FROM = "from";
+
+/** The served schema of the import at `entry` (`importEntryPath`). */
+export const servedImportEntry = (catalog: Pick<Catalog, "importEntry" | "importFromEntry">, entry: Path): Schema | undefined =>
+  entry[1] === IMPORT_FROM ? catalog.importFromEntry : catalog.importEntry;
 
 /** The entry of `import_components` whose field `path` is in (`[import_components, name]`, or with its position
  * when the name has a list of entries); null when `path` is not inside one. */
@@ -51,7 +59,7 @@ export function importEntrySchema(served: Schema | undefined, legacy: boolean): 
     (served?.properties ?? {}) as Record<string, Schema | undefined>;
   return {
     type: "object",
-    required: ["checkpoint"],
+    required: (served?.required as string[] | undefined) ?? ["checkpoint"],
     properties: {
       checkpoint: checkpoint ?? string,
       ...(legacy ? { resource: string, role: string, suffix: string } : { instance_name: instanceName ?? string }),
@@ -138,6 +146,7 @@ export function useCatalog(session: ConfigNode) {
       unavailable: (optional.data ?? []).filter((item) => item.unavailable !== null),
       elsewhere: elsewhere.length ? { sessionType: other, names: elsewhere } : null,
       importEntry: imports.data?.entry as Schema | undefined,
+      importFromEntry: imports.data?.from_entry as Schema | undefined,
     };
   }, [components.data, roles.data, described.data, optional.data, otherType.data, other, imports.data]);
   return { catalog, error: components.error ?? roles.error };

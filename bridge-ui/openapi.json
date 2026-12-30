@@ -19567,6 +19567,19 @@
             ],
             "title": "At Launch"
           },
+          "instances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Instances",
+            "default": []
+          },
+          "refused": {
+            "type": "boolean",
+            "title": "Refused",
+            "default": false
+          },
           "instance": {
             "anyOf": [
               {
@@ -19576,12 +19589,9 @@
                 "type": "null"
               }
             ],
-            "title": "Instance"
-          },
-          "refused": {
-            "type": "boolean",
-            "title": "Refused",
-            "default": false
+            "title": "Instance",
+            "description": "The first of `instances` (`ImportPreview.instance`); None: none is known.",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -19591,8 +19601,9 @@
           "checkpoint",
           "problem",
           "at_launch",
-          "instance",
-          "refused"
+          "instances",
+          "refused",
+          "instance"
         ],
         "title": "ImportPreviewView"
       },
@@ -28168,11 +28179,17 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Entry"
+          },
+          "from_entry": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "From Entry"
           }
         },
         "type": "object",
         "required": [
-          "entry"
+          "entry",
+          "from_entry"
         ],
         "title": "SessionImportsView",
         "description": "What an `import_components` entry holds, as a JSON Schema\n(`session.imports.import_entry_schema`): its `checkpoint` is a checkpoint\nfield (`x-naavik-checkpoint`), which an editor offers to choose."

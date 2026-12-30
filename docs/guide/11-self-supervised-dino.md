@@ -455,8 +455,9 @@ it started) lists them:
 
 ```yaml
 import_components:
-  patch_transformer#teacher:
+  from:
     checkpoint: <launch-dir>/tasks/run/dino/000/sessions/session_<time>/checkpoints/<time>
+    component_names: [patch_transformer#teacher]
 role_bindings:
   model: backbone_with_head
   dataset: imagenet

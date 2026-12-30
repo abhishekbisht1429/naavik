@@ -107,7 +107,7 @@ export interface InsertChoices {
   onPickShared?: (file: string, instance?: string, components?: string[]) => void;
   /** What a component imported from a checkpoint is imported into; none: importing is not offered. */
   importing?: Importing;
-  /** A component to import from a checkpoint. */
+  /** Components to import from a checkpoint (one, when a pin's category is asked for: it is wired to it). */
   onImport?: (added: NewImport) => void;
   /** Where a new instance goes in the session, in words. */
   placement?: (component: CatalogComponent, instance: string) => string;
@@ -176,7 +176,7 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
     : chosen !== null && !included.has(chosen) && (!only || (fileComponents.length > 0 && (fileComponents.length === 1 || instance !== null)))
       && (taking === null || taking.length > 0);
   const insert = () => {
-    if (source === "checkpoint" && fits) onImport({ ...toImport, component: toImport.component!, checkpoint: toImport.checkpoint.trim() });
+    if (source === "checkpoint" && fits) onImport({ ...toImport, checkpoint: toImport.checkpoint.trim() });
     else if (isCatalog(source) && picked && fits) onPick(picked, instanceName(picked.name, suffix));
     else if (isShared(source) && chosen && fits)
       onPickShared(chosen, only ? instance ?? fileComponents[0]?.instance : undefined,
@@ -230,7 +230,8 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
             </Tabs>
           )}
           {source === "checkpoint" && importing && (
-            <ImportCards choice={toImport} onChoice={setToImport} importing={importing} offered={offered} matches={matches} summaryOf={summaryOf} />
+            <ImportCards choice={toImport} onChoice={setToImport} importing={importing} offered={offered} matches={matches} summaryOf={summaryOf}
+              single={only !== undefined} />
           )}
           {source !== "checkpoint" && <ScrollArea.Autosize mah="55vh">
             <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={isCatalog(source) ? `New ${category}s` : "Shared files"}>
@@ -310,7 +311,7 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
               {only && fileComponents.length === 0 && <Text size="xs" c="dimmed">It defines no {only}.</Text>}
             </>
           )}
-          {(source === "checkpoint" ? toImport.component : chosen) === null && <Text size="sm" c="dimmed">Choose one to see what it is.</Text>}
+          {(source === "checkpoint" ? toImport.components.length === 0 : chosen === null) && <Text size="sm" c="dimmed">Choose one to see what it is.</Text>}
         </Stack>
       </Group>
       <Group justify="flex-end">

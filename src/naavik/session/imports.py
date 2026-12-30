@@ -1,9 +1,9 @@
 """Taking components from another run's checkpoint into a new session.
 
-`import_components` is keyed by instance names of another run. The session
+An entry of `import_components` names components of another run: several of
+one checkpoint, listed under `from`, or the one it is keyed by. The session
 takes each such resource, and every instance it was wired to, in as its own
-components: it
-restores them from the source's stored session state -- constructor
+components: it restores them from the source's stored session state -- constructor
 arguments, wiring, `state_version` and state, through restore's own path --
 so it then drives their lifecycle, state, device and wiring like any other
 component's. A resume or a rank worker restores them from this run's own
@@ -55,6 +55,11 @@ own entry (`imported_by`)."""
 _IMPORT_KEYS = frozenset({
     "checkpoint", "instance_name", "overwritten_dependencies",
 })
+FROM_KEY = "from"
+"""The key of `import_components` whose entries each list the components to
+import from their checkpoint (`component_names`)."""
+
+_COMPONENT_NAMES = "component_names"
 _LEGACY_IMPORT_KEYS = frozenset({"resource", "role", "suffix"})
 """Keys only the deprecated form has: an entry holding any of them is keyed
 by an import label, not by the source's instance name."""
@@ -103,9 +108,10 @@ class ComponentImport:
     `resource` is that same name and `instance_name` renames what it brings
     in (the reserved `imported` when not given): what is imported and what
     it is called here are both this entry's to say, whatever the checkpoint;
-    `index` is its position when the key holds a list. A labelled import
-    (`legacy`, deprecated) is keyed by a label and uses `resource`, `role`
-    and `suffix` instead.
+    `index` is its position when the key holds a list. An import under
+    `from` lists the components to import instead (`component_names`, else
+    empty); `resource` is then the first. A labelled import (`legacy`,
+    deprecated) is keyed by a label and uses `resource`, `role` and `suffix`.
     """
 
     name: str
@@ -117,6 +123,12 @@ class ComponentImport:
     instance_name: str | None = None
     legacy: bool = True
     index: int | None = None
+    component_names: tuple[str, ...] = ()
+
+    @property
+    def resources(self) -> tuple[str, ...]:
+        """Every component imported, as the entry names it."""
+        return self.component_names or (self.resource,)
 
     @property
     def key(self) -> str:
@@ -137,18 +149,19 @@ class ComponentImport:
         return self.instance_name or IMPORTED_SUFFIX
 
     @property
-    def instance(self) -> str:
-        """What this session calls the resource imported."""
-        return _renamed(self.resource, self.rename_suffix)
+    def instances(self) -> tuple[str, ...]:
+        """What this session calls each of `resources`."""
+        return tuple(_renamed(name, self.rename_suffix) for name in self.resources)
 
-    def known_instance(self, registry: Mapping[str, type]) -> str | None:
-        """What this session calls the resource imported, told without its
-        checkpoint: known when it is named by an instance of a registered
-        resource (a label is not one); else None."""
-        component_class = registry.get(implementation_of(self.resource))
-        if component_class is None or not issubclass(component_class, Resource):
-            return None
-        return self.instance
+    def known_instances(self, registry: Mapping[str, type]) -> tuple[str, ...]:
+        """What this session calls the resources imported, told without
+        their checkpoint: each one named by an instance of a registered
+        resource (a label is not one)."""
+        def registered(name: str) -> bool:
+            component_class = registry.get(implementation_of(name))
+            return component_class is not None and issubclass(component_class, Resource)
+
+        return tuple(instance for name, instance in zip(self.resources, self.instances) if registered(name))
 
 
 @dataclass(frozen=True)
@@ -166,11 +179,24 @@ class ImportEntryFields:
         default_factory=dict)
 
 
-def import_entry_schema() -> dict[str, Any]:
-    """The JSON Schema of one `import_components` entry (`ImportEntryFields`):
-    its `checkpoint` is a checkpoint field (`x-naavik-checkpoint`)."""
+@dataclass(frozen=True, kw_only=True)
+class ListingImportEntryFields(ImportEntryFields):
+    """What one entry under `from` holds: `ImportEntryFields`, and the
+    components it imports."""
+
+    component_names: Annotated[list[str], Description(
+        "The components to import from the checkpoint, by their names in the source run; each comes with "
+        "what it uses, and what several of them use comes once.")]
+
+
+def import_entry_schema(*, listing: bool = False) -> dict[str, Any]:
+    """The JSON Schema of one `import_components` entry (`ImportEntryFields`;
+    `listing`: one under `from`, `ListingImportEntryFields`): its
+    `checkpoint` is a checkpoint field (`x-naavik-checkpoint`)."""
     from naavik.components.json_schema import json_schema
 
+    if listing:
+        return json_schema(ListingImportEntryFields, title=f"{IMPORT_COMPONENTS_KEY}.{FROM_KEY} entry")
     return json_schema(ImportEntryFields, title="import_components entry")
 
 
@@ -182,7 +208,7 @@ def parse_imports(value: Any) -> list[ComponentImport]:
     if not isinstance(value, Mapping):
         raise ValueError(
             f"{IMPORT_COMPONENTS_KEY} must be a mapping of the source's "
-            f"instance names to their settings; got {value!r}"
+            f"instance names, or `{FROM_KEY}`, to their settings; got {value!r}"
         )
     imports: list[ComponentImport] = []
     labelled: list[str] = []
@@ -227,12 +253,14 @@ def _parse_import(
         *,
         index: int | None = None,
 ) -> ComponentImport:
+    """One entry, under the key `name` (at `index` of its list)."""
     key = f"{IMPORT_COMPONENTS_KEY}.{name}" + (
         "" if index is None else f"[{index}]"
     )
     if not isinstance(entry, Mapping):
         raise ValueError(f"{key} must be a mapping; got {entry!r}")
-    legacy_keys = sorted(set(entry) & _LEGACY_IMPORT_KEYS)
+    listed = name == FROM_KEY and _COMPONENT_NAMES in entry
+    legacy_keys = [] if listed else sorted(set(entry) & _LEGACY_IMPORT_KEYS)
     if legacy_keys and index is not None:
         raise ValueError(
             f"{key} uses {legacy_keys}, which only the deprecated labelled "
@@ -242,7 +270,7 @@ def _parse_import(
     legacy = bool(legacy_keys)
     accepted = (
         (_IMPORT_KEYS - {"instance_name"}) | _LEGACY_IMPORT_KEYS
-        if legacy else _IMPORT_KEYS
+        if legacy else _IMPORT_KEYS | ({_COMPONENT_NAMES} if listed else set())
     )
     unknown = sorted(set(entry) - accepted)
     if unknown:
@@ -252,6 +280,12 @@ def _parse_import(
                 " (`instance_name` belongs to the keyed form, which has no "
                 "`resource`, `role` or `suffix`)"
                 if legacy and "instance_name" in unknown else ""
+            )
+            + (
+                f" (only an entry under `{FROM_KEY}` lists its components: "
+                f"{IMPORT_COMPONENTS_KEY}: {{{FROM_KEY}: {{checkpoint: ..., "
+                f"{_COMPONENT_NAMES}: [...]}}}})"
+                if _COMPONENT_NAMES in unknown else ""
             )
         )
     if "checkpoint" not in entry:
@@ -264,7 +298,8 @@ def _parse_import(
         raise ValueError(
             f"{key}.checkpoint must be a path; got {entry['checkpoint']!r}"
         )
-    resource = entry.get("resource", "model") if legacy else name
+    component_names = _listed_components(entry[_COMPONENT_NAMES], f"{key}.{_COMPONENT_NAMES}") if listed else ()
+    resource = component_names[0] if listed else entry.get("resource", "model") if legacy else name
     if legacy:
         _require_name(resource, f"{key}.resource")
     role = entry.get("role")
@@ -301,7 +336,20 @@ def _parse_import(
         instance_name=instance_name,
         legacy=legacy,
         index=index,
+        component_names=component_names,
     )
+
+
+def _listed_components(value: Any, where: str) -> tuple[str, ...]:
+    """The components an entry lists, each once."""
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)) or not value:
+        raise ValueError(f"{where} must be a list of the components to import from the checkpoint; got {value!r}")
+    names = tuple(value)
+    for name in names:
+        _require_name(name, f"{where} entry")
+    if repeated := sorted({name for name in names if names.count(name) > 1}):
+        raise ValueError(f"{where} lists {repeated} more than once")
+    return names
 
 
 def _suffix(value: Any, where: str) -> str | None:
@@ -331,11 +379,12 @@ class PlannedImport:
     `names` maps a source instance to this session's name for it, for every
     renamed and every overwritten instance; it is empty when neither is
     configured. `overwritten_dependencies` maps each key, as written, to the
-    component of this session it resolved to.
+    component of this session it resolved to. `roots` are the resources the
+    import names (`ComponentImport.resources`), as this session calls them.
     """
 
     spec: ComponentImport
-    root: str
+    roots: tuple[str, ...]
     components_state: dict[str, dict[str, Any]]
     names: dict[str, str]
     overwritten_dependencies: dict[str, str]
@@ -347,10 +396,11 @@ class PlannedImport:
 
 @dataclass(frozen=True)
 class ImportSelection:
-    """The manifest records an import selects, in stored order."""
+    """The manifest records an import selects, in stored order; `roots` as
+    `PlannedImport`'s."""
 
     spec: ComponentImport
-    root: str
+    roots: tuple[str, ...]
     records: dict[str, Mapping]
     names: dict[str, str]
     overwritten_dependencies: dict[str, str]
@@ -411,10 +461,8 @@ def select_import(
 ) -> ImportSelection:
     """Select and rename an import using only the source's manifest."""
     stored = manifest["components"]
-    root = (
-        _resolve_in_source(manifest, spec.resource, f"{spec.key}.resource")
-        if spec.legacy else _instance_in_source(manifest, spec)
-    )
+    asked = _asked_of_source(manifest, spec)
+    roots = tuple(asked)
     where = f"{spec.key}.overwritten_dependencies"
     bound: dict[str, str] = {}
     overwritten_keys: dict[str, str] = {}
@@ -428,10 +476,10 @@ def select_import(
                 f"'{source_name}' are both the source's '{instance}'"
             )
         overwritten_keys[instance] = source_name
-        if instance == root:
+        if instance in asked:
             raise ValueError(
                 f"{where} names '{source_name}', which is the imported "
-                f"resource '{root}' itself"
+                f"resource '{instance}' itself"
             )
         try:
             bound[instance] = resolve_local(target)
@@ -440,12 +488,12 @@ def select_import(
                 f"{where}.{source_name}: {error}"
             ) from None
 
-    reached, reached_bindings = _reached(stored, root, bound)
+    reached, reached_bindings = _reached(stored, roots, bound)
     unreached = sorted(set(bound) - reached_bindings)
     if unreached:
         keys = [overwritten_keys[instance] for instance in unreached]
         raise ValueError(
-            f"{where} names {keys}, which '{root}' is not wired to, "
+            f"{where} names {keys}, which {_not_wired(roots)} to, "
             "so nothing would be overwritten. The import brings in "
             f"{sorted(reached)}."
         )
@@ -457,12 +505,12 @@ def select_import(
     ]
     if problems:
         raise ComponentDependencyError(
-            f"{spec.key} cannot import '{root}':\n"
+            f"{spec.key} cannot import {_quoted(roots)}:\n"
             + "\n".join(f"  - {problem}" for problem in problems)
         )
 
     renamed = {name: _renamed(own, spec.rename_suffix)
-               for name, own in _named_as_asked(root, spec, reached).items()}
+               for name, own in _named_as_asked(stored, asked, spec, reached, bound).items()}
     names = {
         source: new for source, new in renamed.items() if source != new
     }
@@ -470,7 +518,7 @@ def select_import(
 
     return ImportSelection(
         spec=spec,
-        root=renamed[root],
+        roots=tuple(renamed[root] for root in roots),
         records={name: info for name, info in stored.items() if name in renamed},
         names=names,
         overwritten_dependencies={
@@ -491,7 +539,7 @@ def plan_import(
     state = read_checkpoint(path, components=selected.records)["components_state"]
     return PlannedImport(
         spec=selected.spec,
-        root=selected.root,
+        roots=selected.roots,
         components_state=selected.renamed_records(state),
         names=selected.names,
         overwritten_dependencies=selected.overwritten_dependencies,
@@ -523,33 +571,57 @@ def stored_bindings(state: Mapping[str, Any]) -> StoredBindings:
     return StoredBindings(roles=roles, dependencies=view.dependency_bindings)
 
 
-def _instance_in_source(manifest: Mapping, spec: ComponentImport) -> str:
-    """The source instance a keyed import names: its key exactly, else, for a
-    key without a suffix, the source's only instance of that component. The
-    suffix it has there is that run's own affair -- a run that itself
-    imported it holds `impl#imported` -- so it need not be known here."""
+def _asked_of_source(manifest: Mapping, spec: ComponentImport) -> dict[str, str]:
+    """Each source instance `spec` names -> the name it gives it, in its order."""
+    if spec.legacy:
+        return {_resolve_in_source(manifest, spec.resource, f"{spec.key}.resource"): spec.resource}
+    asked: dict[str, str] = {}
+    for name in spec.resources:
+        instance = _instance_in_source(manifest, spec, name)
+        if instance in asked:
+            raise ValueError(
+                f"{spec.key}.{_COMPONENT_NAMES} lists '{asked[instance]}' and '{name}', "
+                f"which are both the source's '{instance}'"
+            )
+        asked[instance] = name
+    return asked
+
+
+def _instance_in_source(manifest: Mapping, spec: ComponentImport, name: str) -> str:
+    """The source instance a keyed import, or one listing its components,
+    calls `name`: that name exactly, else, for a name without a suffix, the
+    source's only instance of that component. The suffix it has there is that
+    run's own affair -- a run that itself imported it holds `impl#imported`
+    -- so it need not be known here."""
     stored = manifest["components"]
-    if spec.name in stored:
-        return spec.name
-    instances = _of_implementation(spec.name, stored)
+    if name in stored:
+        return name
+    listed = bool(spec.component_names)
+    instances = _of_implementation(name, stored)
     if len(instances) == 1:
         return instances[0]
     if instances:
         raise ValueError(
-            f"{spec.key}: the checkpoint has several '{spec.name}' components, "
-            f"{instances}; key the import by the one to take"
+            f"{spec.key}: the checkpoint has several '{name}' components, "
+            f"{instances}; " + (f"list the one to take in {_COMPONENT_NAMES}" if listed
+                                else "key the import by the one to take")
         )
-    bound = stored_bindings(manifest).roles.get(spec.name)
+    bound = stored_bindings(manifest).roles.get(name)
     if isinstance(bound, str):
         instances = instances_of(bound, stored) or _of_implementation(bound, stored)
         raise ValueError(
-            f"{spec.key}: '{spec.name}' is a role of the source run, bound to "
-            f"{instances or [bound]}; key the import by the instance name"
+            f"{spec.key}: '{name}' is a role of the source run, bound to "
+            f"{instances or [bound]}; " + (f"list the instance in {_COMPONENT_NAMES}" if listed
+                                           else "key the import by the instance name")
         )
+    missing = f"{spec.key}: the checkpoint has no component '{name}'; it holds {sorted(stored)}."
+    if listed:
+        raise ValueError(missing)
+    if name == FROM_KEY:
+        raise ValueError(f"{missing} List the components to import from it as `{_COMPONENT_NAMES}`.")
     raise ValueError(
-        f"{spec.key}: the checkpoint has no component '{spec.name}'; it holds "
-        f"{sorted(stored)}. An import is keyed by the source's instance name. "
-        f"If '{spec.name}' is an import label (the deprecated form), key it "
+        f"{missing} An import is keyed by the source's instance name. "
+        f"If '{name}' is an import label (the deprecated form), key it "
         "by the component to import instead, or add `resource: model`."
     )
 
@@ -560,30 +632,70 @@ def _of_implementation(name: str, stored: Collection[str]) -> list[str]:
     return sorted(instance for instance in stored if implementation_of(instance) == name)
 
 
-def _named_as_asked(root: str, spec: ComponentImport, reached: Collection[str]) -> dict[str, str]:
+def _named_as_asked(
+        stored: Mapping[str, Mapping],
+        asked: Mapping[str, str],
+        spec: ComponentImport,
+        reached: Collection[str],
+        bound: Collection[str],
+) -> dict[str, str]:
     """Each reached source instance -> its name before this import's suffix.
 
-    A keyed import that found `root` without naming its suffix does not say
-    it: that suffix is dropped, from `root` and from what shares it (what an
-    import brought into the source run came in under one suffix). So the
-    names here are the same whether the checkpoint is of the run that first
-    built the component or of one that imported it. An instance keeps it
-    where the name without it is another's."""
-    _, dropped = parse_instance_name(root)
-    if spec.legacy or dropped is None or spec.name == root:
-        return {name: name for name in reached}
+    An import that found a component without naming its suffix does not say
+    it: that suffix is dropped, from the component and from what it reaches
+    that shares it (what an import brought into the source run came in under
+    one suffix). So the names here are the same whether the checkpoint is of
+    the run that first built the component or of one that imported it. An
+    instance keeps it where the name without it is another's.
 
-    def own_name(name: str) -> str:
-        implementation, suffix = parse_instance_name(name)
-        if suffix == dropped:
-            short = implementation
-        elif suffix is not None and suffix.startswith(f"{dropped}_"):
-            short = f"{implementation}{INSTANCE_SEPARATOR}{suffix[len(dropped) + 1:]}"
-        else:
-            return name
-        return name if short in reached else short
+    `asked`: each component the import names -> the name it gives it. What
+    several of them reach is one instance here, so they have to agree on its
+    name, and no two instances may get one name."""
+    names: dict[str, str] = {}
+    for root, name_given in asked.items():
+        _, suffix = parse_instance_name(root)
+        dropped = None if spec.legacy or name_given == root else suffix
+        for name in _reached(stored, [root], bound)[0]:
+            own = _without_suffix(name, dropped, reached)
+            if names.setdefault(name, own) != own:
+                raise ValueError(
+                    f"{spec.key}: the source's '{name}', which several of {_quoted(asked.values())} "
+                    f"use, would be called both '{_renamed(names[name], spec.rename_suffix)}' and "
+                    f"'{_renamed(own, spec.rename_suffix)}'. List those components all with "
+                    "their suffix in the source, or all without it"
+                )
+    sources: dict[str, str] = {}
+    for name, own in names.items():
+        if (other := sources.setdefault(own, name)) != name:
+            raise ValueError(
+                f"{spec.key}: the source's '{other}' and '{name}' would both be called "
+                f"'{_renamed(own, spec.rename_suffix)}'. List the components with their suffix in "
+                f"the source ({_quoted(asked)}), which keeps it"
+            )
+    return names
 
-    return {name: own_name(name) for name in reached}
+
+def _without_suffix(name: str, dropped: str | None, reached: Collection[str]) -> str:
+    """The instance `name` without the source's suffix `dropped`; `name`
+    when it has another, or when what is left is another `reached` one's."""
+    implementation, suffix = parse_instance_name(name)
+    if dropped is None or suffix is None:
+        return name
+    if suffix == dropped:
+        short = implementation
+    elif suffix.startswith(f"{dropped}_"):
+        short = f"{implementation}{INSTANCE_SEPARATOR}{suffix[len(dropped) + 1:]}"
+    else:
+        return name
+    return name if short in reached else short
+
+
+def _quoted(names: Collection[str]) -> str:
+    return ", ".join(f"'{name}'" for name in names)
+
+
+def _not_wired(roots: Collection[str]) -> str:
+    return f"{_quoted(roots)} is not wired" if len(roots) == 1 else f"none of {_quoted(roots)} is wired"
 
 
 def _resolve_in_source(manifest: Mapping, name: str, where: str) -> str:
@@ -595,13 +707,15 @@ def _resolve_in_source(manifest: Mapping, name: str, where: str) -> str:
         raise ComponentDependencyError(f"{where}: {error}") from None
 
 
-def _reached(stored: Mapping[str, Mapping], root: str, bound: Collection[str] = ()) -> tuple[list[str], set[str]]:
-    """(`root` and every stored instance it was wired to; the `bound` ones
-    met), stopping at a bound prerequisite, which this session provides
+def _reached(
+        stored: Mapping[str, Mapping], roots: Sequence[str], bound: Collection[str] = (),
+) -> tuple[list[str], set[str]]:
+    """(`roots` and every stored instance they were wired to; the `bound`
+    ones met), stopping at a bound prerequisite, which this session provides
     instead."""
     reached: list[str] = []
     reached_bindings: set[str] = set()
-    pending = [root]
+    pending = list(reversed(roots))
     while pending:
         name = pending.pop()
         if name in bound:
@@ -638,7 +752,7 @@ def importable_components(manifest: Mapping, registry: Mapping[str, type]) -> li
     for name in sorted(stored):
         if _import_problem(name, stored[name], registry):
             continue
-        brings = _reached(stored, name)[0][1:]
+        brings = _reached(stored, [name])[0][1:]
         problems = [problem for each in brings if (problem := _import_problem(each, stored[each], registry))]
         found.append(ImportableComponent(name, tuple(brings), "\n".join(problems) or None))
     return found
@@ -694,12 +808,14 @@ def _renamed(name: str, suffix: str | None) -> str:
 
 
 __all__ = [
+    "FROM_KEY",
     "IMPORT_COMPONENTS_KEY",
     "IMPORTED_INTO_NAMESPACE_KEY",
     "ComponentImport",
     "ImportableComponent",
     "IMPORTS_STATE_KEY",
     "PlannedImport",
+    "import_entry_schema",
     "importable_components",
     "instance_named_in_manifest",
     "parse_imports",

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { type ConfigNode, nodeOf, plainOf, withOverrides, withoutOverride } from "../configs/session";
 import type { ImportPreview } from "./canvas";
-import { broughtOnlyBy, expectedParts, freeImportSuffix, importedName, importInsertion, importNamed, importRemoval, importSuffixProblem, importWiresOf,
+import { broughtOnlyBy, expectedParts, freeImportSuffix, importedName, importInsertion, importNamed, goneWith, importRemoval, importSuffixProblem, importWiresOf,
   namedToImport, withExpected } from "./imports";
 import { type Changes, describePin, type Pin } from "./wiring";
 
@@ -17,23 +17,67 @@ test("what an import brings in is called as the framework calls it", () => {
   expect(importedName("net", "teacher")).toBe("net#teacher");
   expect(importedName("net#a", "teacher")).toBe("net#teacher_a");
   const taken = new Set(["net#imported", "net#2"]);
-  expect(freeImportSuffix("net", taken)).toBe("3");
-  expect(freeImportSuffix("other", taken)).toBe("");
+  expect(freeImportSuffix(["net"], taken)).toBe("3");
+  expect(freeImportSuffix(["other"], taken)).toBe("");
+  expect(freeImportSuffix(["other", "net"], taken)).toBe("3");                                   // one for all of them
   expect(importSuffixProblem("net", "", taken)).toMatch(/has a component by this name/);
   expect(importSuffixProblem("net", "imported", new Set())).toMatch(/reserved/);
   expect(importSuffixProblem("net", "a-b", new Set())).toMatch(/letters, digits/);
   expect(importSuffixProblem("net", "teacher", taken)).toBeNull();
 });
 
-test("the first import of a component is its entry; another of it joins it in a list", () => {
-  const session = nodeOf({ net: {} });
-  const first = importInsertion(session, { component: "net", checkpoint: "runs/a", suffix: "" });
-  expect(first.instance).toBe("net#imported");
+test("an import is an entry listing its components; another joins it in a list, and an import of one component stays as it is", () => {
+  const session = nodeOf({ net: {}, import_components: { old: { checkpoint: "runs/o" } } });
+  const first = importInsertion(session, { components: ["net", "head"], checkpoint: "runs/a", suffix: "" });
+  expect(first.instances).toEqual(["net#imported", "head#imported"]);
   const once = withOverrides(session, first.changes.overrides);
-  expect(plainOf(once)).toEqual({ net: {}, import_components: { net: { checkpoint: "runs/a" } } });
-  const second = importInsertion(once, { component: "net", checkpoint: "ask_at_launch", suffix: "teacher" });
-  expect(after(once, second.changes).import_components).toEqual({ net: [
-    { checkpoint: "runs/a" }, { checkpoint: "ask_at_launch", instance_name: "teacher" }] });
+  expect(plainOf(once)).toEqual({ net: {}, import_components: { old: { checkpoint: "runs/o" },
+    from: { checkpoint: "runs/a", component_names: ["net", "head"] } } });
+  const second = importInsertion(once, { components: ["net"], checkpoint: "ask_at_launch", suffix: "teacher" });
+  expect(after(once, second.changes).import_components).toEqual({ old: { checkpoint: "runs/o" }, from: [
+    { checkpoint: "runs/a", component_names: ["net", "head"] },
+    { checkpoint: "ask_at_launch", component_names: ["net"], instance_name: "teacher" }] });
+});
+
+describe("an import that lists its components", () => {
+  const names = ["net#pre", "head#pre"];
+  const listed = (more: Partial<ImportPreview> = {}, index?: number) => preview("from", { instances: names, ...more }, index);
+  const entry = { checkpoint: "a", component_names: ["net", "head"], instance_name: "pre" };
+  const session = nodeOf({ import_components: { from: entry }, role_bindings: { model: "net#pre", top: "head#pre", tokens: "tokens#pre" } });
+  // `net` and `head` both use `tokens`, `net` alone `block`.
+  const graph = { nodes: [], imported: ["tokens#pre", "block#pre", ...names].map((instance) => ({ instance, entry: "import_components.from" })),
+    edges: [["net#pre", "tokens#pre"], ["net#pre", "block#pre"], ["head#pre", "tokens#pre"], ["net#pre", "mine"]]
+      .map(([source, target]) => ({ kind: "requires", source: source!, target: target! })) };
+
+  test("loses the one taken out, with what only it uses; the last one takes the import with it", () => {
+    const gone = goneWith(graph, [listed()], ["net#pre"]);
+    expect([...gone].sort()).toEqual(["block#pre", "net#pre"]);
+    expect(after(session, importRemoval(session, session, [], [listed()], gone))).toEqual({
+      import_components: { from: { ...entry, component_names: ["head"] } }, role_bindings: { top: "head#pre", tokens: "tokens#pre" } });
+    const all = goneWith(graph, [listed(), listed()], names);
+    expect(after(session, importRemoval(session, session, [], [listed()], all))).toEqual({ import_components: {}, role_bindings: {} });
+  });
+
+  test("keeps what another of it may bring while its checkpoint is not read here", () => {
+    const waiting = { nodes: [{ name: "train", awaited: [{ asked: "tokens", target: "tokens#pre", imports: ["import_components.from"] }] }] };
+    expect(goneWith(waiting, [listed({ at_launch: "later" })], ["net#pre"])).toEqual(["net#pre"]);
+    expect(goneWith(waiting, [listed({ at_launch: "later" })], names)).toEqual([...names, "tokens#pre"]);
+  });
+
+  test("leaves the others of its list as they are", () => {
+    const other = { checkpoint: "b", component_names: ["net"] };
+    const two = nodeOf({ import_components: { from: [other, entry] } });
+    expect(after(two, importRemoval(two, two, [], [listed({}, 1)], ["head#pre"])).import_components).toEqual({
+      from: [other, { ...entry, component_names: ["net"] }] });
+    expect(after(two, importRemoval(two, two, [], [listed({}, 1)], names)).import_components).toEqual({ from: [other] });
+  });
+
+  test("is wired to each card it names, and to none for what any of them may bring", () => {
+    const wired = (name: string, filler: string): Pin => ({ name, filler, category: "resource", local: true, description: null, state: "wired" });
+    const pins = [wired("net", "net#pre"), wired("head", "head#pre"), { ...wired("tokens", "tokens#pre"), expectedFrom: ["import_components.from"] }];
+    expect(importWiresOf({ pins: new Map([["train", pins]]) }, [listed({ at_launch: "later" })])).toEqual([
+      { consumer: "train", pin: "net", instance: "net#pre" }, { consumer: "train", pin: "head", instance: "head#pre" }]);
+  });
 });
 
 test("an import taken out goes with every wire into what it brings in; the others of its list stay", () => {
@@ -53,13 +97,13 @@ test("an import taken out goes with every wire into what it brings in; the other
   expect(after(alone, importRemoval(alone, alone, [], [preview("net")], ["net#imported"]))).toEqual({ import_components: {} });
 });
 
-test("a labelled import named by its component keeps its values, its suffix and its role said the keyed way", () => {
+test("a labelled import named by its component keeps its values, its suffix and its role", () => {
   const session = nodeOf({ import_components: { pretrained: {
     checkpoint: "ask_at_launch", resource: "model", role: "backbone", suffix: "pre", overwritten_dependencies: { a: "b" } } } });
   const { instance, changes } = importNamed(session, session, preview("pretrained"), "net");
   expect(instance).toBe("net#pre");
   expect(after(session, changes)).toEqual({
-    import_components: { net: { checkpoint: "ask_at_launch", overwritten_dependencies: { a: "b" }, instance_name: "pre" } },
+    import_components: { from: { checkpoint: "ask_at_launch", component_names: ["net"], overwritten_dependencies: { a: "b" }, instance_name: "pre" } },
     role_bindings: { backbone: "net#pre" } });
 });
 

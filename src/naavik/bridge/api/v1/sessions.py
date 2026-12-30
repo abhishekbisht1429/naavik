@@ -215,11 +215,17 @@ class ImportPreviewView(FromDomain):
     #: A launch gives or finds its checkpoint (`ask_at_launch`, a launch's
     #: checkpoint not on this machine): nothing is wrong.
     at_launch: str | None = None
-    #: What the session calls the resource it imports; None: not known until
-    #: its checkpoint is read.
-    instance: str | None = None
+    #: What the session calls each resource it imports, as far as it is known
+    #: before its checkpoint is read.
+    instances: list[str] = []
     #: `problem` is the import's, not its checkpoint not being here: a launch refuses it.
     refused: bool = False
+
+    @computed_field
+    @property
+    def instance(self) -> str | None:
+        """The first of `instances` (`ImportPreview.instance`); None: none is known."""
+        return next(iter(self.instances), None)
 
 
 class ExecutionGraphView(FromDomain):
@@ -569,6 +575,8 @@ class SessionImportsView(ApiModel):
     field (`x-naavik-checkpoint`), which an editor offers to choose."""
 
     entry: dict[str, Any]
+    #: An entry under `from`, which lists the components it imports.
+    from_entry: dict[str, Any]
 
 
 @domain_route(router, "/session-imports", SessionImportsView)
@@ -576,7 +584,7 @@ def session_imports():
     """What an `import_components` entry holds (`import_entry_schema`)."""
     from naavik.session.imports import import_entry_schema
 
-    return SessionImportsView(entry=import_entry_schema())
+    return SessionImportsView(entry=import_entry_schema(), from_entry=import_entry_schema(listing=True))
 
 
 class ImportableComponentView(FromDomain):
