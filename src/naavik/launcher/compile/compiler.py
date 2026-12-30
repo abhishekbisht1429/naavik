@@ -1385,14 +1385,51 @@ def _with_sessions_dir(session: dict, path: str) -> dict:
     return {**session, "session_config": session_config}
 
 
-def _parse_entries(entries, field, where, base, problems, at: Location | None = None):
+def _parse_entries(entries, field, where, base, problems, at: Location | None = None, *, applied_to=None):
     """Parse and check recipe entries; each problem located at its entry
-    under `at` (the list's place in the mission file), when given."""
+    under `at` (the list's place in the mission file), when given.
+    `applied_to`: the session they are applied to, when it is not `base`
+    (`base` with the recipe's overrides). An entry setting a value inside an
+    import that session does not have is refused and left out."""
     parsed, found = addresses.parse_entries(entries, field, where, base)
-    for problem in found:
+    missing = _entries_of_missing_imports(entries, where, base if applied_to is None else applied_to)
+    for problem in [*found, *missing.values()]:
         problems.add(str(problem), kind=ProblemKind.INVALID_VALUE if at is not None else ProblemKind.OTHER,
                      at=None if at is None else at / Item(problem.index))
-    return parsed
+    return [(target, value) for target, value in parsed if target not in missing]
+
+
+def _entries_of_missing_imports(entries, where, session) -> dict:
+    """Address -> problem, for each of a recipe's `entries` that sets a value
+    inside an import neither `session` nor an entry before it has. Writing it
+    would create the import with that value alone: one taken out of the
+    session would come back in every experiment."""
+    from naavik.session.imports import IMPORT_COMPONENTS_KEY
+
+    def names(imports) -> set:
+        return set(imports) if isinstance(imports, Mapping) else set()
+
+    imported = names(session.get(IMPORT_COMPONENTS_KEY))
+    problems = {}
+    for index, entry in enumerate(entries):
+        target, _ = addresses.parse_address(entry, where)
+        if target is None or target.component is not None or target.path[0] != IMPORT_COMPONENTS_KEY:
+            continue
+        if entry.get("remove") is True:             # nothing is created; an import taken out is gone
+            if len(target.path) <= 2:
+                imported -= {target.path[1]} if len(target.path) == 2 else set(imported)
+        elif len(target.path) == 1:                 # every import, given whole
+            imported = set().union(*map(names, entry.get("values") or [entry.get("value")]))
+        elif len(target.path) == 2:                 # one import, given whole
+            imported.add(target.path[1])
+        elif target.path[1] not in imported:
+            name = target.path[1]
+            has = f"it imports {', '.join(sorted(map(str, imported)))}" if imported else "it has no imports"
+            problems[target] = addresses.EntryProblem(
+                f"{where}[{index}]: {target.describe()} is set, but the session does not import '{name}' ({has}). "
+                f"Remove this entry if the import was taken out of the session; to add the import here, set "
+                f"{IMPORT_COMPONENTS_KEY}.{name} whole ({{checkpoint: ...}})", index)
+    return problems
 
 
 def _overridden(session, overrides, refused: Callable[[ValueError], None]):
@@ -1439,8 +1476,8 @@ def recipe_sessions(base_session: Mapping, overrides, vary) -> Iterator[Mapping]
         return None
 
     parsed = _parse_entries(overrides, "value", "overrides", base_session, found)
-    matrix = _parse_entries(vary, "values", "vary", base_session, found)
     session = _overridden(base_session, parsed, left_out)
+    matrix = _parse_entries(vary, "values", "vary", base_session, found, applied_to=session)
     for combination in _combinations(matrix):
         yield _varied(session, matrix, combination, left_out)
 
@@ -1624,12 +1661,13 @@ def _chosen_at_start_text(source) -> str:
             f"{source['experiment']})")
 
 
-def _check_into(experiment, origin, base_session, overrides, matrix, e_where, problems):
-    """The address `from_mission` writes each checkpoint's path at, or None."""
+def _check_into(experiment, origin, base_session, session, overrides, matrix, e_where, problems):
+    """The address `from_mission` writes each checkpoint's path at in
+    `session` (`base_session` with the recipe's `overrides`), or None."""
     session_type = base_session.get("session_type", "training")
     analysis = isinstance(session_type, str) and session_type.strip() == "analysis"
     parsed = _parse_entries([{**origin.into, "value": None}], "value",
-                            f"{e_where}.from_mission.into", base_session, problems)
+                            f"{e_where}.from_mission.into", base_session, problems, applied_to=session)
     if not parsed:
         return None
     into = parsed[0][0]
@@ -1880,13 +1918,13 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                                            Item(recipe_index, experiment.name)), file_in_text=False)
                 overrides = _parse_entries(experiment.overrides, "value", f"{e_where}.overrides",
                                            base_session, found, recipe_at / "overrides")
-                matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session,
-                                        found, recipe_at / "vary")
-                _check_run_length(base_session, overrides, matrix, e_where, found)
                 session = _overridden(base_session, overrides, lambda error, found=found: found.add(f"{e_where}: {error}"))
+                matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session,
+                                        found, recipe_at / "vary", applied_to=session)
+                _check_run_length(base_session, overrides, matrix, e_where, found)
                 into = None
                 if origin is not None:
-                    into = _check_into(experiment, origin, base_session, overrides, matrix,
+                    into = _check_into(experiment, origin, base_session, session, overrides, matrix,
                                        e_where, found)
                 if found is not problems:
                     for problem in found:

@@ -339,6 +339,12 @@ session config.
   level, or under another group, while it is listed in one) is an error;
   an override removing the component whole (`{component: NAME, remove:
   true}`) lets the same overrides list it again.
+- A value inside an import (`import_components.NAME.checkpoint`) needs the
+  session, or an earlier entry of the recipe, to have the import `NAME`: an
+  entry left behind for an import since taken out of the session is an
+  error, in `overrides`, `vary` and `from_mission.into` alike. A recipe adds
+  an import by setting it whole (`path: import_components.NAME`, `value:
+  {checkpoint: ...}`).
 - `path` is a dotted string (`optimizer.kwargs.lr`) or a list of keys
   (`["optimizer", "kwargs", "lr"]`); use the list form when a key contains a
   dot.
