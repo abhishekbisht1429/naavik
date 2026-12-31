@@ -20,6 +20,13 @@
   border: 1px solid color-mix(in srgb, var(--alert-hue) 75%, transparent);
 }
 
+/* A menu longer than the window leaves it (its `max-height`, set as it is placed: theme.ts) scrolls in itself. */
+.mantine-Menu-dropdown {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 /* A part's tone (`data-tone` on a bordered Paper or a Divider), in every scheme:
    primary: what a thing is; highlight: the main thing to do; violet: the parts it is
    made of; or a status's colour, how it went. A title with `data-toned` takes it. */

@@ -33,15 +33,21 @@ if (typeof document !== "undefined") {
   }
 }
 
+/** What drops down is no larger than the window leaves it where it opens (px kept clear of the window's edge): one with
+ * more in it scrolls (a menu: theme.css). It opens where asked if it fits there, else over the button if it fits
+ * there, else on the side with more room. */
+export const WITHIN_WINDOW = { size: { padding: 12 }, flip: { fallbackStrategy: "bestFit" as const } };
+
 export const THEME = createTheme({
   colors: { gold },
   components: {
     // The hue of a message, for its line and tint on a dark page (theme.css).
     Alert: Alert.extend({ vars: (_theme, props) => ({ root: { "--alert-hue": `var(--mantine-color-${props.color ?? "blue"}-5)` } as Record<string, string> }) }),
     // A panel or menu closes on a press anywhere outside it (`PRESS`, above: on its way down, and from where a box
-    // was opened for a press in the box); a menu also on a key pressed outside it, as Mantine's does.
+    // was opened for a press in the box); a menu also on a key pressed outside it, as Mantine's does. A menu longer
+    // than the window has room for scrolls.
     Popover: Popover.extend({ defaultProps: { clickOutsideCapture: true, clickOutsideEvents: [PRESS] } }),
-    Menu: Menu.extend({ defaultProps: { clickOutsideEvents: [PRESS, "keydown"] } }),
+    Menu: Menu.extend({ defaultProps: { clickOutsideEvents: [PRESS, "keydown"], middlewares: WITHIN_WINDOW } }),
   },
 });
 

@@ -20,10 +20,7 @@ import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analy
 import { askedSettings, fileShort, launchFiles, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
 import { plural } from "../../missions/describe";
 import { useRemembered } from "../../../ui/kept";
-
-/** A picker's dropdown is no higher than the window leaves it under its button (px kept clear of the edge): past that it
- * scrolls (`mo-scrolls`). */
-const WITHIN_WINDOW = { size: { padding: 12 } };
+import { WITHIN_WINDOW } from "../../../ui/theme";
 
 export interface HeaderProps {
   overview: Overview;

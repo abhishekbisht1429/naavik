@@ -5,7 +5,7 @@ import {
   configurationOf, configurationRuns, configurationTree, factLevel, FILE_LEVEL, leafConfiguration, nodeValue, offeredLevels, offeredRunLevels,
   RECIPE_LEVEL, sidesByLevel,
 } from "./configurationTree";
-import { overviewAnswer } from "./overviewTesting";
+import { overviewAnswer, withAFlagAdded } from "./overviewTesting";
 
 const leaves = (node: TreeNode): TreeNode[] => (node.children.length ? node.children.flatMap(leaves) : [node]);
 
@@ -146,4 +146,18 @@ test("a tree of runs has one level per column all the way down: a run with no va
   const underOld = nodes.filter((node) => node.level === setting && sideOf.get(overview.experiments[made.parts.get(node.runs[0]!)![0]!]!.experiment) === "old");
   expect(underOld.length).toBeGreaterThan(0);
   for (const node of underOld) expect([node.label, nodeValue(made, node)]).toEqual(["not set", undefined]);
+});
+
+test("a setting only the newer runs have is a column of its own in any order: the older runs are not set in it, and no column mixes two settings", () => {
+  const overview = withAFlagAdded();
+  const made = configurationRuns(overview, "sweep.yaml");
+  const settings = [0, 1, 2].map(factLevel);
+  for (const order of [[], settings, [...settings].reverse(), [settings[1]!]]) {
+    const root = configurationTree(made, order);
+    const layout = treeLayout(root, allExpanded(root));
+    expect([...layout.levels.slice(1)].sort()).toEqual(settings);
+    expect(leaves(root).map((leaf) => leaf.depth)).toEqual([3, 3, 3, 3]);
+    const flags = layout.nodes.filter(({ node }) => node.level === factLevel(1));
+    for (const { node } of flags) for (const run of node.runs) expect(node.label).toBe({ 2: "true", 3: "false" }[configurationOf(run)] ?? "not set");
+  }
 });

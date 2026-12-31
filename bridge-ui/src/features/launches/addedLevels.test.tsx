@@ -11,7 +11,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { fakeBridge, json } from "../../api/testing";
 import { MISSION_PATH, renderOverviewAt } from "../comparisons/overview/overviewPageTesting";
-import { overviewAnswer } from "../comparisons/overview/overviewTesting";
+import { overviewAnswer, withAFlagAdded } from "../comparisons/overview/overviewTesting";
 import type { Listed } from "./checkpointSelection";
 import { ExperimentTree } from "./ExperimentTree";
 import { runsOfListing } from "./experimentTree";
@@ -62,6 +62,12 @@ test("a mission's tree is of the values that ran: what a session file asks for a
   const axes = await screen.findByRole("img", { name: "Every experiment across the settings" });
   expect(axes.textContent).not.toContain(ASKED);
   expect(within(axes).getByLabelText("Axis lr")).toBeTruthy();
+});
+
+test("a setting added since the first runs has its column and heading in a mission's tree", async () => {
+  const tree = await missionTree(withAFlagAdded);
+  expect(levels(tree).sort()).toEqual(["checkpoint", "flag", "lr"]);
+  expect(screen.getByRole("img", { name: "Configurations as a tree" }).textContent).toContain("not set");
 });
 
 test("a mission's tree is split by a setting every run shares: one overridden is offered first, any other under More", async () => {

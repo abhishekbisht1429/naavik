@@ -4,7 +4,7 @@
 
 import { ActionIcon, Menu, TextInput } from "@mantine/core";
 import { IconColumnInsertRight } from "@tabler/icons-react";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 export interface ColumnOffer {
   key: string;
@@ -34,12 +34,16 @@ export interface AddColumnProps {
   title?: string;
 }
 
-const OTHERS_HEIGHT = 260;
-
 export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, more, others = [], title = label }: AddColumnProps) {
   const nothing = offers.length === 0 && others.length === 0 && more === undefined;
   const [all, setAll] = useState(false);
   const [sought, setSought] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLDivElement>(null);
+  // "More" chosen: the list is scrolled to the search, what it finds in sight under it.
+  useEffect(() => {
+    if (all && list.current && search.current) list.current.scrollTop += search.current.getBoundingClientRect().top - list.current.getBoundingClientRect().top;
+  }, [all]);
   const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
   const found = all ? others.filter((offer) => words.every((word) => `${offer.name} ${offer.key}`.toLowerCase().includes(word))) : [];
   const item = (offer: ColumnOffer) => (
@@ -56,7 +60,7 @@ export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, 
             <IconColumnInsertRight size={14} />
           </ActionIcon>
         </Menu.Target>
-        <Menu.Dropdown>
+        <Menu.Dropdown ref={list}>
           <Menu.Label>{heading}</Menu.Label>
           {offers.map(item)}
           {others.length > 0 && !all && (
@@ -66,12 +70,13 @@ export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, 
           {all && (
             <>
               <Menu.Divider />
-              <TextInput size="xs" m={4} data-autofocus autoFocus aria-label="Find a setting" placeholder="Find a setting" value={sought}
-                onChange={(event) => setSought(event.currentTarget.value)} />
-              <div style={{ maxHeight: OTHERS_HEIGHT, overflowY: "auto" }}>
-                {found.map(item)}
-                {found.length === 0 && <Menu.Label>no setting of that name</Menu.Label>}
+              {/* In sight while what it finds scrolls under it. */}
+              <div ref={search} style={{ position: "sticky", top: 0, zIndex: 1, padding: 4, background: "inherit" }}>
+                <TextInput size="xs" data-autofocus autoFocus aria-label="Find a setting" placeholder="Find a setting" value={sought}
+                  onChange={(event) => setSought(event.currentTarget.value)} />
               </div>
+              {found.map(item)}
+              {found.length === 0 && <Menu.Label>no setting of that name</Menu.Label>}
             </>
           )}
           {more ? <Menu.Label aria-label="More columns">{more}</Menu.Label> : null}

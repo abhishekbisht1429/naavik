@@ -177,13 +177,10 @@ export function configurationRuns(overview: Overview, mission: string, added: re
   // recipe are the reader's to add here, and hidden by nothing else.
   const hiddenAs = new Map<string, string>([...ADDED_LEVELS, ...also.map((column) => column.level)].map((level) => [level, `mission:${level}`]));
   overview.facts.forEach((fact, index) => hiddenAs.set(factLevel(index), settingKey(fact)));
-  // A tree of runs, or of several sides' runs (missions that vary different settings): every run has a place in
-  // every column, one it has no value of too ("not set"), so each column is one level all the way down and has
-  // its heading. (A mission's own configurations stay as they were: one with no value of a level skips it.)
-  if (byRun.length > 0 || told.sideOf) {
-    const every = new Set(runs.flatMap((run) => [...run.values.keys()]));
-    for (const run of runs) for (const level of every) if (!run.values.has(level)) run.values.set(level, undefined);
-  }
+  // Every run has a place in every column, one it has no value of too ("not set": it ran before the setting was
+  // there, or without its component), so each column is one level all the way down and has its heading.
+  const every = new Set(runs.flatMap((run) => [...run.values.keys()]));
+  for (const run of runs) for (const level of every) if (!run.values.has(level)) run.values.set(level, undefined);
   // First, unless the reader orders them: the side, the launch, then the session file.
   const firstLevels = [...byRun.filter((level) => level === "side" || level === "launch"), ...(several ? [FILE_LEVEL] : [])];
   return { name: mission, runs, names, seeds: new Set(), keptAs: overviewKey(overview), firstLevels, hiddenAs, parts };

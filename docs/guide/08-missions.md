@@ -424,7 +424,9 @@ value is not a number has no score by it.
 differ in, a leaf per configuration that ran, its ring at the left edge of the
 scores, which stay in view as the columns scroll. A session file as written
 that no experiment ran is where the ring starts from, not a leaf: a value it
-leaves to the launch (`ask_at_launch`) is shown as each run was given it.
+leaves to the launch (`ask_at_launch`) is shown as each run was given it. A
+run with no value of a setting (it ran before the setting was added, or
+without its component) is under *not set* in that column.
 
 **Add split** (the button beside a tree's headings; over a launch's and an
 analysis's trees too) lists what else a tree may be split by: first the

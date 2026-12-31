@@ -221,3 +221,16 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
     ...change,
   });
 }
+
+/** Runs told apart by lr, a flag and a checkpoint: the older ones (`flag` undefined) ran before the flag was added. */
+export function withAFlagAdded() {
+  const base = overviewAnswer();
+  const rows: [number, boolean | undefined, string][] = [[1e-4, undefined, "a.pt"], [1e-4, undefined, "b.pt"], [1e-3, true, "a.pt"], [1e-3, false, "b.pt"]];
+  const fact = (name: string, at: number) => ({ ...base.facts[0]!, component: "model", path: [name], address: `model: ${name}`,
+    values: rows.map((row) => ({ ...base.facts[0]!.values[0]!, present: row[at] !== undefined, value: row[at] ?? null })) });
+  return overviewAnswer({
+    facts: [fact("lr", 0), fact("flag", 1), fact("checkpoint", 2)],
+    starts: [base.starts[0]!],
+    configurations: base.configurations.map((configuration) => ({ ...configuration, start: 0, changes: [] })),
+  });
+}
