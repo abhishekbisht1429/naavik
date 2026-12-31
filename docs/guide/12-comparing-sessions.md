@@ -331,7 +331,7 @@ whatever mission files its launches are of: their configurations as a tree
 (or on the ring), each scored by the outcome chosen, the best and the way to
 it, the selected one with its runs and curves, and what each setting does. A
 mission's own Overview tab is this view of every launch of its file. The
-tree has a column per setting the configurations differ in; **Add a column**
+tree has a column per setting the configurations differ in; **Add column**
 offers more to split them by: the launch, the run, the seed, the commit, the
 mission file's version, the host, and what the runs recorded of their
 environment (python, torch, CUDA, the packages, the devices) where they

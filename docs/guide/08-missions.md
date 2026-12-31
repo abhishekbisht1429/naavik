@@ -428,12 +428,15 @@ leaves to the launch (`ask_at_launch`) is shown as each run was given it. A
 run with no value of a setting (it ran before the setting was added, or
 without its component) is under *not set* in that column.
 
-**Add split** (the button beside a tree's headings; over a launch's and an
+**Add column** (the button beside a tree's headings; over a launch's and an
 analysis's trees too) lists what else a tree may be split by: first the
 settings varied or overridden that are no column (hidden, or given the same
-value in every run), then **More…**, every other setting of the
+value in every run), then what the runs recorded of their code, environment
+and devices where they differ, then **More…**, every other setting of the
 configurations, searched by name, with the value its runs share. One chosen
-is the last column of that tree until its × takes it out.
+is the last column of that tree until its × takes it out. A column's heading,
+clicked, offers its runs compared by it, its place among the columns, and to
+hide it.
 
 A component one configuration has and another lacks is one change (*the
 `other_model` entry*), however many settings it brings; one that took
@@ -652,6 +655,33 @@ run's name, its star and a link to its experiment's page; hover the link
 for how the run stands (its state and attempt, why it waits or how it
 failed, its tags). While the checkpoints are listed, or when they cannot
 be, the tree shows the runs alone (with their links and status).
+
+**What a run started from.** Runs that start from the checkpoints of other
+runs (a fine-tuning launch) are often apart by the checkpoint alone. What the
+runs behind those checkpoints differ in are then columns too, from the start:
+*source lr*, *source batch_size*. At most six are (those a recipe gave come
+first); **Add column** offers every other setting of those runs under **Of
+the run it started from** (**Of the run it analyses**, over an analysis's
+runs). A run that starts from several checkpoints has a column for each place
+one was given (*backbone source lr*). The checkpoint itself is written as the
+run that saved it, its mission first (*pretraining sweep/007*); hover it for
+its path. It is the run started from directly: not the one that run started
+from in its turn. The × hides such a column in every tree, as any other; a
+button over the tree shows it again. More columns than fit scroll sideways,
+the checkpoints and what is after them held in place.
+
+**How each run scored.** The **score** column, after the status, has each
+run's score as a bar and a number, in the colours of the mission's page, the
+best with a ★; a closed branch has its best run's. A run that has not
+finished has its score so far (hover it), and is not the best while one that
+finished has a score. **Outcome**, over the tree, picks what the score is, as
+on the mission's page: a metric and how it is read, or what analyses
+recorded. It is one choice for a mission file, the same on its page, on each
+of its launches' and in the dialog that chooses a checkpoint. While a run
+goes on the scores are read again every half minute. Where the metrics are on
+another machine the column says *not here* and **Fetch its metrics** brings
+them. It is a run's score, not a checkpoint's. The results of an analysis
+have the columns and no score: their charts are what the analysis found.
 
 **Cancel all** (under More actions) stops every active job of the launch.
 To stop only some experiments, as `naavik cancel <launch-id> --experiment
@@ -1088,8 +1118,10 @@ import_components:
   is drawn (the session editor, the canvas's import dialog, a mission's
   override and vary rows), has **Choose a checkpoint…** beside it: pick a
   launch (training launches first), then a checkpoint on its experiment
-  tree, that iteration or its experiment's newest when launched. A vary
-  row takes several, one experiment each.
+  tree, that iteration or its experiment's newest when launched. The tree
+  says which run had which hyperparameters, those of the run it started from
+  too, and how each scored, as on the launch's page. A vary row takes
+  several, one experiment each.
 
 ### Sharing settings: the project file
 
