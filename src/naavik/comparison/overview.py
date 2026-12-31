@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Sequence
 
-from naavik.comparison.checkpoint_paths import launch_folders
+from naavik.comparison.checkpoint_paths import StartedFrom, launch_folders, started_from
 from naavik.comparison.experiments import (  # noqa: F401  (theirs; kept importable from here)
     Compared, compare_experiments, experiment_statuses, receipts_dir_of)
 from naavik.comparison.structure import (  # noqa: F401  (theirs; kept importable from here)
@@ -95,6 +95,8 @@ class MissionOverview:
     #: The folder of each launch known here (by folder: its launch), to tell which checkpoint a value is the path of
     #: (`checkpoint_paths.checkpoint_of`).
     folders: Mapping[str, str] = field(default_factory=dict)
+    #: The checkpoints each experiment was given that are known here (`checkpoint_paths.started_from`), by experiment.
+    started_from: Mapping[str, tuple[StartedFrom, ...]] = field(default_factory=dict)
     #: Of an analysis overview: the training launches read, each with the file it was launched from and its number
     #: among that file's launches (the first 1).
     trained: tuple[tuple[str, str | None, int], ...] = ()
@@ -156,7 +158,7 @@ def mission_compared(views: Sequence, *, fetched: str, outcome: Outcome | None =
 def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None = None,
                      reading: str = "mean_last_n", defaults="catalog", analysing: Sequence = (),
                      analysis: Any = None, only: Iterable[str] | None = None,
-                     combines: Mapping | None = None) -> MissionOverview:
+                     combines: Mapping | None = None, known: Sequence = ()) -> MissionOverview:
     """The overview of the launches `views` (`services.batches.BatchView`,
     with their last observations): their experiments' configurations, from
     their receipts, and their runs, read where they ran when that is here,
@@ -170,7 +172,9 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     `analysis` (`analysed.AnalysisAsked`): score the configurations by that
     analysis outcome instead (`training_scored` keeps `outcome`'s).
     `only`: of the launches' experiments, those chosen (graph ids; None:
-    every one): the launches may then be of any files (`numbered`)."""
+    every one): the launches may then be of any files (`numbered`).
+    `known`: every launch known here, to tell which checkpoint of which
+    launch an experiment started from (`MissionOverview.started_from`)."""
     from naavik.comparison.analysed import analyses_of, reading_at
     from naavik.launcher.services.batches import oldest_first
 
@@ -198,11 +202,34 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
                                             higher_is_better=analysis.higher_is_better))
     if shown is not None:
         launches = with_best_so_far(launches, graph, shown.outcome, _cumulated(launches, shown))
+    folders = launch_folders([*views, *analysing, *known])
     return MissionOverview(
         launches=tuple(launches), graph=graph, tags=compared.tags, outcome=compared.outcome, scored=shown, runs=over,
         states=compared.states, statuses=compared.statuses,
         problems=tuple(problems) + compared.problems + found.problems, analyses=found, analysis=asked,
-        training_scored=training, folders=launch_folders([*views, *analysing]))
+        training_scored=training, folders=folders,
+        started_from=checkpoints_started_from(views, of_launch, folders))
+
+
+def checkpoints_started_from(views: Sequence, of_launch: Mapping[str, Sequence[str]],
+                             folders: Mapping[str, str]) -> dict[str, tuple[StartedFrom, ...]]:
+    """The checkpoints each experiment of the launches `views` was given (`of_launch`: its experiments by launch;
+    `folders`: the launches known, as `launch_folders` has them), by experiment; one given none is left out."""
+    from naavik.comparison.effective import effective_configs
+    from naavik.launcher.errors import HpcError
+    from naavik.launcher.services.receipt import analysed_checkpoints
+
+    found: dict[str, tuple[StartedFrom, ...]] = {}
+    for view in views:
+        try:
+            configs = effective_configs(of_launch[view.batch_id], receipts_dir=receipts_dir_of(view))
+        except HpcError:
+            continue                    # what cannot be read of it is said where it is placed
+        recorded = analysed_checkpoints(view.receipt)
+        for config in configs:
+            if started := started_from(config, folders, recorded.get(config.name)):
+                found[config.experiment] = started
+    return found
 
 
 def with_best_so_far(launches: Sequence[LaunchFacts], graph: ConfigurationGraph, outcome: Outcome,

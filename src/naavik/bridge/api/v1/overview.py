@@ -106,6 +106,17 @@ class OverviewSourceView(ApiModel):
     iteration: int
 
 
+class StartedFromView(ApiModel):
+    """A checkpoint an experiment was given: the setting that names it (`at`, its address), and the run that saved
+    it: its experiment (its graph id), launch and name; its iteration (null: not known)."""
+
+    at: str
+    experiment: str
+    launch: str
+    name: str
+    iteration: int | None
+
+
 class OverviewExperimentView(ApiModel):
     """An experiment placed: its configuration, seed, how its run stands
     (`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)
@@ -128,6 +139,9 @@ class OverviewExperimentView(ApiModel):
     value_step: int | None = None
     #: Of an analysis experiment: the training experiment whose checkpoint it analysed (null: not known here).
     source: OverviewSourceView | None = None
+    #: The checkpoints of runs known here it was given, in its session's order: those it started from (a training
+    #: may import from several), or the one it analyses. Empty: none, or of no launch known here.
+    started_from: list[StartedFromView] = []
 
 
 class OverviewFactView(ApiModel):
@@ -472,6 +486,7 @@ class MissionOverviewView(Reported):
     def of(cls, file: str | None, found, warnings: list[str], targets: Sequence[str] = ()) -> "MissionOverviewView":
         from naavik.comparison import parts_of
         from naavik.comparison.overview import configuration_keys, higher_is_better
+        from naavik.launcher.actions.file_and_launch_graph import experiment_node
 
         graph, scored = found.graph, found.scored
 
@@ -514,7 +529,11 @@ class MissionOverviewView(Reported):
                 value_step=value_step,
                 source=None if source is None else OverviewSourceView(
                     experiment=source[0], launch=parts_of(source[0])[0], name=parts_of(source[0])[1],
-                    iteration=source[1])))
+                    iteration=source[1]),
+                started_from=[StartedFromView(
+                    at=item.at, experiment=experiment_node(item.source.launch, item.source.experiment),
+                    launch=item.source.launch, name=item.source.experiment, iteration=item.source.iteration)
+                    for item in found.started_from.get(experiment, ())]))
         configurations = []
         ranks = _places(scored)
         keys = configuration_keys(graph)
@@ -737,9 +756,10 @@ class OverviewAsk:
             except ValueError as error:
                 raise ApiError(422, "invalid", str(error)) from None
         ours = {view.batch_id for view in views}
-        analysing = [view for view in list_missions(**listing.arguments).views if ours & set(view.source_missions)]
+        known = list_missions(**listing.arguments).views
+        analysing = [view for view in known if ours & set(view.source_missions)]
         return overview(views, fetched=fetched, outcome=outcome, reading=self.reading, analysing=analysing,
-                        analysis=asked, only=only, combines=self._combines())
+                        analysis=asked, only=only, combines=self._combines(), known=known)
 
     def _combines(self) -> dict:
         """The combine strategies chosen for this repository's analyses (`actions.combine_choices`)."""

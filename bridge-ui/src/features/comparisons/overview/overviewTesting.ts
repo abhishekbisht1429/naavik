@@ -16,7 +16,7 @@ function runs(launch: string, configuration: number, name: string, mean: number)
   return [1, 2].map((seed, index) => ({
     experiment: `experiment:${launch}/${name}/00${index}`, launch, name: `${name}/00${index}`, configuration, seed,
     // The step each value was read at not said (as by a bridge before it said it): no step axis.
-    state: "finished", status: "done", value: mean + (index ? 0.001 : -0.001), last_step: 1950, value_step: null, source: null,
+    state: "finished", status: "done", value: mean + (index ? 0.001 : -0.001), last_step: 1950, value_step: null, source: null, started_from: [],
   }));
 }
 
@@ -163,7 +163,7 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
       experiment: `experiment:${item.launch}/${name}`, launch: item.launch, name, configuration: item.configuration, seed: 0,
       state: "finished", status: "done", value: item.mean - (iteration === 10000 ? 0.05 : 0) + seed * 0.002, last_step: iteration,
       value_step: iteration,
-      source: { experiment: `experiment:${item.trained}/${run}`, launch: item.trained, name: run, iteration },
+      source: { experiment: `experiment:${item.trained}/${run}`, launch: item.trained, name: run, iteration }, started_from: [],
     };
   })));
   const of = (configuration: number) => experiments.filter((experiment) => experiment.configuration === configuration);

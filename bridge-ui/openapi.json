@@ -24470,6 +24470,14 @@
                 "type": "null"
               }
             ]
+          },
+          "started_from": {
+            "items": {
+              "$ref": "#/components/schemas/StartedFromView"
+            },
+            "type": "array",
+            "title": "Started From",
+            "default": []
           }
         },
         "type": "object",
@@ -24484,7 +24492,8 @@
           "value",
           "last_step",
           "value_step",
-          "source"
+          "source",
+          "started_from"
         ],
         "title": "OverviewExperimentView",
         "description": "An experiment placed: its configuration, seed, how its run stands\n(`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)\nand its reading of the outcome (null: none, or not read here)."
@@ -29623,6 +29632,47 @@
         ],
         "title": "StageView",
         "description": "A launch of one side joined to a launch of the other: `source` was `relation` (`trained_from`,\n`analyses`) `target`; `forward`: `source` is of the side (not of the baseline)."
+      },
+      "StartedFromView": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "title": "At"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteration"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "experiment",
+          "launch",
+          "name",
+          "iteration"
+        ],
+        "title": "StartedFromView",
+        "description": "A checkpoint an experiment was given: the setting that names it (`at`, its address), and the run that saved\nit: its experiment (its graph id), launch and name; its iteration (null: not known)."
       },
       "StatsView": {
         "properties": {

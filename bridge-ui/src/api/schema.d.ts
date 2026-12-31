@@ -7820,6 +7820,11 @@ export interface components {
             /** Value Step */
             value_step: number | null;
             source: components["schemas"]["OverviewSourceView"] | null;
+            /**
+             * Started From
+             * @default []
+             */
+            started_from: components["schemas"]["StartedFromView"][];
         };
         /**
          * OverviewFactView
@@ -9735,6 +9740,23 @@ export interface components {
             target: string;
             /** Forward */
             forward: boolean;
+        };
+        /**
+         * StartedFromView
+         * @description A checkpoint an experiment was given: the setting that names it (`at`, its address), and the run that saved
+         *     it: its experiment (its graph id), launch and name; its iteration (null: not known).
+         */
+        StartedFromView: {
+            /** At */
+            at: string;
+            /** Experiment */
+            experiment: string;
+            /** Launch */
+            launch: string;
+            /** Name */
+            name: string;
+            /** Iteration */
+            iteration: number | null;
         };
         /**
          * StatsView

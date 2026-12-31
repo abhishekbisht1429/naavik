@@ -491,7 +491,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     from naavik.comparison.outcome import higher_is_better as as_named, run_state, scored
     from naavik.comparison.experiments import experiment_statuses, receipts_dir_of
     from naavik.comparison.overview import (
-        LaunchFacts, MissionOverview, commit_of, launched_experiments, numbered, with_best_so_far)
+        LaunchFacts, MissionOverview, checkpoints_started_from, commit_of, launched_experiments, numbered,
+        with_best_so_far)
     from naavik.comparison.structure import configuration_graph, varied
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
@@ -609,6 +610,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         launches = with_best_so_far(launches, graph, outcome, (run_scores(graph, _analysis_runs(
             graph, [cell for cell in cells if order_of.get(cell.analysis_launch, len(launches)) <= place], read,
             experiment_node, {}, Point), outcome) for place in range(len(launches))))
+    folders = launch_folders([*views, *training_views])
     return MissionOverview(
         launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, runs=runs or {},
         along=along_checkpoints(graph, runs or {}),
@@ -617,7 +619,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         sources={experiment: (read[experiment], checkpoints[experiment]) for experiment in graph.experiments
                  if experiment in read},
         trained=trained, field=field, part=part, quantities=tuple(quantities),
-        folders=launch_folders([*views, *training_views]))
+        folders=folders, started_from=checkpoints_started_from(views, of_launch, folders))
 
 
 def _analysis_runs(graph, cells, read, experiment_node, values: dict, Point) -> dict:
