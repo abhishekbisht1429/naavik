@@ -70,9 +70,11 @@ def _in_copy(value: str, launches: set[str]) -> tuple[str, str] | None:
 
 @dataclass(frozen=True)
 class StartedFrom:
-    """A checkpoint an experiment was given: the setting that names it (`at`, its address), and which it is."""
+    """A checkpoint an experiment was given: the setting that names it (`at`, its address), its path as the session
+    has it, and which it is."""
 
     at: str
+    path: str
     source: CheckpointSource
 
 
@@ -91,7 +93,7 @@ def started_from(config: EffectiveConfig, folders: Mapping[str, str],
             continue
         if source.iteration is None:
             source = replace(source, iteration=_iteration_known(source, config.origin_of(place), recorded or {}))
-        found.append(StartedFrom(_address(config.session, place), source))
+        found.append(StartedFrom(_address(config.session, place), value, source))
     return tuple(found)
 
 

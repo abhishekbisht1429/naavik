@@ -33,7 +33,7 @@ async function expectInsideWindow(menu: Locator) {
 const scrolls = (menu: Locator) => menu.evaluate((element) => element.scrollHeight > element.clientHeight);
 
 test("the list of splits, longer than the window, is scrolled to its last one, and that one chosen", async ({ page }) => {
-  const menu = await opened(page, "Add a column");
+  const menu = await opened(page, "Add column");
   await expectInsideWindow(menu);
   expect(await scrolls(menu)).toBe(true);
 
@@ -45,7 +45,7 @@ test("the list of splits, longer than the window, is scrolled to its last one, a
 });
 
 test("every other setting is in the same list: the search stays in sight as what it finds scrolls", async ({ page }) => {
-  const menu = await opened(page, "Add a column");
+  const menu = await opened(page, "Add column");
   await menu.getByRole("menuitem", { name: "More…" }).click();
   const search = menu.getByRole("textbox", { name: "Find a setting" });
   await expect(search).toBeInViewport({ ratio: 1 });

@@ -30,7 +30,7 @@ import { analysesTree, listedTree, type Standing, withStanding } from "./analyse
 import type { Listed } from "./checkpointSelection";
 import { CheckpointsRead } from "./Checkpoints";
 import { type AxisKind, defaultAxis, runsOfListing, type TreeNode } from "./experimentTree";
-import { ExperimentTree } from "./ExperimentTree";
+import { RunsTree } from "./RunsTree";
 import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
 import { ResultsSelection, type SelectionShared } from "./ResultsSelection";
 import { InMission } from "../comparisons/overview/InMission";
@@ -331,7 +331,7 @@ function StandingTree({ listed, standing, line }: { listed: Listed; standing: St
   const fold = useMemo(() => ({ kept: (run: string, iteration: number) => analysing.has(`${iteration}@${run}`) }), [analysing]);
   return (
     <RunsBox>
-      <ExperimentTree runs={tree.runs} marks={marks} fold={analysing.size > 0 ? fold : undefined} />
+      <RunsTree comparing runs={tree.runs} marks={marks} fold={analysing.size > 0 ? fold : undefined} />
       {line}
     </RunsBox>
   );

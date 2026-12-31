@@ -1,5 +1,5 @@
 /** What a tree may be split by: what ran, by the settings its runs differ in, and any other setting of theirs from
- * the one list beside every tree ("Add split"): those varied or overridden first, the rest under "More". */
+ * the one list beside every tree ("Add column"): those varied or overridden first, the rest under "More". */
 
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -47,7 +47,7 @@ const missionTree = async (overview = asking) => {
 };
 const levels = (among: Pick<typeof screen, "queryAllByRole"> = screen) => among.queryAllByRole("button", { name: /^Level / })
   .map((heading) => heading.getAttribute("aria-label")!.replace(/^Level ([^:]+).*$/, "$1"));
-const open = async () => { fireEvent.click(screen.getByRole("button", { name: "Add a column" })); return screen.findByRole("menu"); };
+const open = async () => { fireEvent.click(screen.getByRole("button", { name: "Add column" })); return screen.findByRole("menu"); };
 const offered = () => screen.queryAllByRole("menuitem").map((item) => item.getAttribute("aria-label") ?? "More");
 
 test("a mission's tree is of the values that ran: what a session file asks for at launch is no leaf, no value and no column", async () => {
@@ -73,7 +73,7 @@ test("a setting added since the first runs has its column and heading in a missi
 test("a mission's tree is split by a setting every run shares: one overridden is offered first, any other under More", async () => {
   const tree = await missionTree();
   const menu = await open();
-  expect(within(menu).getByText("Add split")).toBeTruthy();
+  expect(within(menu).getByText("Add column")).toBeTruthy();
   expect(offered()).toContain("Split by batch_size too");
   expect(within(menu).getByRole("menuitem", { name: "Split by batch_size too" }).textContent).toContain("overridden · 16");
   expect(offered()).not.toContain("Split by max_iterations too");

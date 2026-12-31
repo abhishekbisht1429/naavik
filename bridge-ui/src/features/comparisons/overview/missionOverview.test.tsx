@@ -161,12 +161,12 @@ test("the configurations as a tree: a leaf per configuration, a click selects it
   fireEvent.click(tree.getByRole("button", { name: /^A0 / }));
   expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("A0 · selected")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add column" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Split by recipe too" }));
   expect(await tree.findByRole("button", { name: /^Level recipe/ })).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Split by recipe too" })).toBeNull());
   fireEvent.click(tree.getByRole("button", { name: "Split no more by recipe" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add column" }));
   expect(await screen.findByRole("menuitem", { name: "Split by recipe too" })).toBeTruthy();
 });
 

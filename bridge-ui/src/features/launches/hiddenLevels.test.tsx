@@ -72,7 +72,7 @@ test("a mission's tree hides a setting's column too, under the name a launch's t
   for (const name of ["A0", "A1", "B0", "B1"]) expect(tree.getByRole("button", { name: new RegExp(`^${name} `) })).toBeTruthy();
   expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.endsWith(HIDDEN_LEVELS))!)!)).toEqual([LR_NAME]);     // by the setting's name, as a launch's tree hides it
 
-  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add column" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Split by lr too" }));
   expect(await tree.findByRole("button", { name: /^Level lr/ })).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Split by lr too" })).toBeNull());

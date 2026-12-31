@@ -31,7 +31,7 @@ function Menus() {
   return (
     <>
       <Group p="md" style={{ marginTop: 100 }}>
-        <AddColumn offers={VARIED} others={OTHERS} onAdd={setChosen} label="Add a column" title="Add split" heading="Add split" none="Every column is shown" />
+        <AddColumn offers={VARIED} others={OTHERS} onAdd={setChosen} label="Add column" title="Add column" heading="Add column" none="Every column is shown" />
         <output>{chosen}</output>
       </Group>
       <Group p="md" style={{ position: "fixed", bottom: 0 }}>

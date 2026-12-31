@@ -2,9 +2,9 @@
  * likeliest are listed; the rest (`others`) under "More", searched by name. The
  * button is there while there is nothing to add (it then says so), so it is always in the same place. */
 
-import { ActionIcon, Menu, TextInput } from "@mantine/core";
+import { ActionIcon, Button, Menu, TextInput } from "@mantine/core";
 import { IconColumnInsertRight } from "@tabler/icons-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
 
 export interface ColumnOffer {
   key: string;
@@ -13,6 +13,8 @@ export interface ColumnOffer {
   label: string;
   /** What is said after its name: why it is not shown. */
   note?: string;
+  /** What heads it in the list, with the others of the same (left out: under the list's own heading). */
+  group?: string;
 }
 
 export interface AddColumnProps {
@@ -32,9 +34,11 @@ export interface AddColumnProps {
   others?: readonly ColumnOffer[];
   /** What the button says when pointed at (left out: its label). */
   title?: string;
+  /** The button says its label (left out: its picture alone, where it stands over a drawing). */
+  worded?: boolean;
 }
 
-export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, more, others = [], title = label }: AddColumnProps) {
+export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, more, others = [], title = label, worded = false }: AddColumnProps) {
   const nothing = offers.length === 0 && others.length === 0 && more === undefined;
   const [all, setAll] = useState(false);
   const [sought, setSought] = useState("");
@@ -56,13 +60,23 @@ export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, 
     <div style={style ? { position: "absolute", ...style } : undefined}>
       <Menu position="bottom-start" withinPortal onOpen={onOpen} onClose={() => { setAll(false); setSought(""); }}>
         <Menu.Target>
-          <ActionIcon size="sm" variant="default" aria-label={label} disabled={nothing} title={nothing ? none : title}>
-            <IconColumnInsertRight size={14} />
-          </ActionIcon>
+          {worded
+            ? <Button size="compact-xs" variant="default" disabled={nothing} title={nothing ? none : title} leftSection={<IconColumnInsertRight size={14} />}>{label}</Button>
+            : (
+              <ActionIcon size="sm" variant="default" aria-label={label} disabled={nothing} title={nothing ? none : title}>
+                <IconColumnInsertRight size={14} />
+              </ActionIcon>
+            )}
         </Menu.Target>
         <Menu.Dropdown ref={list}>
           <Menu.Label>{heading}</Menu.Label>
-          {offers.map(item)}
+          {offers.filter((offer) => offer.group === undefined).map(item)}
+          {[...new Set(offers.flatMap((offer) => (offer.group === undefined ? [] : [offer.group])))].map((group) => (
+            <Fragment key={group}>
+              <Menu.Label>{group}</Menu.Label>
+              {offers.filter((offer) => offer.group === group).map(item)}
+            </Fragment>
+          ))}
           {others.length > 0 && !all && (
             <Menu.Item closeMenuOnClick={false} onClick={() => setAll(true)}
               rightSection={<span style={{ fontSize: 11, opacity: 0.6 }}>{others.length}</span>}>More…</Menu.Item>

@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { usePaged } from "../../api/hooks";
 import { CheckpointsRead } from "../launches/Checkpoints";
 import { checkpointKey, type Listed } from "../launches/checkpointSelection";
-import { ExperimentTree } from "../launches/ExperimentTree";
+import { RunsTree } from "../launches/RunsTree";
 import { runsOfListing } from "../launches/experimentTree";
 import { launchName, missionNameOf } from "../launches/launchIds";
 import { plural } from "../missions/describe";
@@ -111,7 +111,7 @@ function PickOnTree({ listed, launch, several, initial, wanted, onWanted, onRuns
       <Text size="xs" c="dimmed">
         {several ? "Pick the checkpoints to start from: one experiment each." : "Pick the checkpoint to start from."}
       </Text>
-      <ExperimentTree runs={runs} selecting={{ selected, onSelected: select }} checkpointsLit />
+      <RunsTree runs={runs} selecting={{ selected, onSelected: select }} checkpointsLit />
       <Group gap="xs">
         <Text size="sm">Take</Text>
         <SegmentedControl size="xs" value={which} onChange={(value) => setWhich(value as Which)} aria-label="Which checkpoint is taken"

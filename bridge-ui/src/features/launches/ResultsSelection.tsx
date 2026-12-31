@@ -10,7 +10,8 @@ import { plural } from "../missions/describe";
 import { RunsBox } from "./AnalysesStanding";
 import type { AnalysedTree } from "./analysedTree";
 import { type AxisKind, type CheckpointMark, nodeName, type TreeNode } from "./experimentTree";
-import { ExperimentTree, type Folding } from "./ExperimentTree";
+import type { Folding } from "./ExperimentTree";
+import { RunsTree } from "./RunsTree";
 import { type ChartsAsking, ResultsCharts } from "./ResultsCharts";
 
 /** What every selection of the page is asked with and shows alike. */
@@ -48,7 +49,7 @@ export function ResultsSelection({ shared, keptAs }: { shared: SelectionShared; 
     <Stack gap="lg">
       <RunsBox aside={<Text size="xs" c="dimmed" aria-label="How many selected">{selectedCount} of {plural(tree.selectable.size, "analysed checkpoint")} selected</Text>}>
         {unread && <Text size="xs" c="dimmed">{unread}</Text>}
-        <ExperimentTree runs={tree.runs} selecting={{ selected, onSelected: setSelected, selectable: tree.selectable }} along={along} locked={locked} fold={fold}
+        <RunsTree comparing runs={tree.runs} selecting={{ selected, onSelected: setSelected, selectable: tree.selectable }} along={along} locked={locked} fold={fold}
           marks={marks} branch={branch?.id ?? null} onBranch={setBranch} />
         {standing}
         {tree.unlisted.length > 0 && (

@@ -588,13 +588,21 @@ export function checkpointText(source: NonNullable<OverviewValue["source"]>, num
  * `checkpointText`, in as few words as tell the checkpoints written here apart (`#1 sweep/003`, when it was saved
  * only for two of one run), the same path alike wherever it is written. */
 export function valueNames(overview: Pick<Overview, "facts" | "launches">): (value: unknown, present?: boolean) => string {
-  const numbers = launchNumbers(overview);
-  const sources = new Map<string, NonNullable<OverviewValue["source"]>>();
+  const sources = new Map<string, CheckpointSource>();
   for (const fact of overview.facts) {
     for (const each of fact.values) {
       if (each.source && typeof each.value === "string" && !sources.has(each.value)) sources.set(each.value, each.source);
     }
   }
+  const named = checkpointNames(sources, launchNumbers(overview));
+  return (value, present = true) => (present && typeof value === "string" && named.get(value)) || valueText(value, present);
+}
+
+/** The checkpoint a value is the path of, as the core tells it. */
+export type CheckpointSource = NonNullable<OverviewValue["source"]>;
+
+/** Each checkpoint's path (`sources`' keys) as it is written (`checkpointText`): in as few words as tell these apart. */
+export function checkpointNames(sources: ReadonlyMap<string, CheckpointSource>, numbers: ReadonlyMap<string, number>): Map<string, string> {
   const paths = [...sources.keys()];
   const details = paths.map((): 0 | 1 | 2 => 0);
   const name = (index: number) => checkpointText(sources.get(paths[index]!)!, numbers, details[index]!);
@@ -605,6 +613,5 @@ export function valueNames(overview: Pick<Overview, "facts" | "launches">): (val
     if (!clashing.length) break;
     for (const index of clashing) details[index] = (details[index]! + 1) as 1 | 2;
   }
-  const named = new Map(paths.map((path, index) => [path, name(index)]));
-  return (value, present = true) => (present && typeof value === "string" && named.get(value)) || valueText(value, present);
+  return new Map(paths.map((path, index) => [path, name(index)]));
 }

@@ -107,10 +107,12 @@ class OverviewSourceView(ApiModel):
 
 
 class StartedFromView(ApiModel):
-    """A checkpoint an experiment was given: the setting that names it (`at`, its address), and the run that saved
-    it: its experiment (its graph id), launch and name; its iteration (null: not known)."""
+    """A checkpoint an experiment was given: the setting that names it (`at`, its address), its path as the session
+    has it, and the run that saved it: its experiment (its graph id), launch and name; its iteration (null: not
+    known)."""
 
     at: str
+    path: str
     experiment: str
     launch: str
     name: str
@@ -531,7 +533,7 @@ class MissionOverviewView(Reported):
                     experiment=source[0], launch=parts_of(source[0])[0], name=parts_of(source[0])[1],
                     iteration=source[1]),
                 started_from=[StartedFromView(
-                    at=item.at, experiment=experiment_node(item.source.launch, item.source.experiment),
+                    at=item.at, path=item.path, experiment=experiment_node(item.source.launch, item.source.experiment),
                     launch=item.source.launch, name=item.source.experiment, iteration=item.source.iteration)
                     for item in found.started_from.get(experiment, ())]))
         configurations = []

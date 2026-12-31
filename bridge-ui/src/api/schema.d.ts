@@ -9743,12 +9743,15 @@ export interface components {
         };
         /**
          * StartedFromView
-         * @description A checkpoint an experiment was given: the setting that names it (`at`, its address), and the run that saved
-         *     it: its experiment (its graph id), launch and name; its iteration (null: not known).
+         * @description A checkpoint an experiment was given: the setting that names it (`at`, its address), its path as the session
+         *     has it, and the run that saved it: its experiment (its graph id), launch and name; its iteration (null: not
+         *     known).
          */
         StartedFromView: {
             /** At */
             at: string;
+            /** Path */
+            path: string;
             /** Experiment */
             experiment: string;
             /** Launch */

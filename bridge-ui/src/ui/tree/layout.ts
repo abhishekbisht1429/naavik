@@ -9,6 +9,8 @@ export interface TreeNode {
   level: string | null;
   /** Its value of its level, as said ("0.1"); the tree's name for the root; a run's key for a leaf of its own. */
   label: string;
+  /** Its value whole, where its label is a name for it (a checkpoint's path). */
+  whole?: string;
   depth: number;
   children: TreeNode[];
   /** Every run under it (keys), in the order of the tree. */

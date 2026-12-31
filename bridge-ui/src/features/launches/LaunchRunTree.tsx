@@ -24,7 +24,7 @@ import { AnalysesRun } from "./AnalysesRun";
 import { type AnalysisCard, analysesAt, analysisCards, coveredOf, groupedProblems, ranAnalyses } from "./analysisCards";
 import { type AnalysedReading, useLaunchAnalyses } from "./launchAnalyses";
 import { CheckpointsRead } from "./Checkpoints";
-import { ExperimentTree } from "./ExperimentTree";
+import { RunsTree } from "./RunsTree";
 import { levelNames, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
 import { checkpointKey, latestOf, latestOfEach, type Listed, picksOf } from "./checkpointSelection";
 import { RUN_LINKS_WIDTH, RunLinks } from "./RunLinks";
@@ -228,7 +228,7 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
         {experiment && latestOf(listed, experiment).size === 0 && (
           <Text size="xs" c="yellow.8">{experiment} has no complete checkpoint listed here.</Text>
         )}
-        <ExperimentTree runs={treeRuns} selecting={{ selected: selected, onSelected: setSelected, selectable: listedKeys }} lit={open?.covered}
+        <RunsTree comparing runs={treeRuns} selecting={{ selected: selected, onSelected: setSelected, selectable: listedKeys }} lit={open?.covered}
           analysed={at} checkpointsLit runActions={runActions} branch={branch?.id ?? null} onBranch={onBranch} />
         {scope && (
           <Group gap={6} aria-label="Focused branch">
@@ -317,7 +317,7 @@ export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: St
   const statusRuns = useMemo(() => withProgress(runsOfListing({
     warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], settings: row.settings, checkpoints: [] })),
   }), live.state, scheduled, attempts), [mission, data.experiments, live.state, scheduled, attempts]);
-  const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
+  const unlisted = data.experiments.length > 0 ? <RunsTree comparing runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
   const unfollowed = live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>;
   const staged = useMemo(() => (runsOnly ? withStages(statusRuns, live.state) : null), [runsOnly, statusRuns, live.state]);
   if (staged) {
@@ -326,7 +326,7 @@ export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: St
         <Title order={4}>Runs</Title>
         {unfollowed}
         {data.experiments.length > 0
-          ? <ExperimentTree runs={staged.runs} stages={{ strip: staged.strip }} runActions={runActions} />
+          ? <RunsTree comparing runs={staged.runs} stages={{ strip: staged.strip }} runActions={runActions} />
           : <Text size="sm" c="dimmed">No runs reported yet.</Text>}
       </Stack>
     );

@@ -35,10 +35,10 @@ test("what may be added is no mark in the headings' row: it is in the list besid
   fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
   const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
   expect(within(drawing).queryByRole("button", { name: /^Split by .* too$/ })).toBeNull();
-  expect(drawing.contains(screen.getByRole("button", { name: "Add a column" }))).toBe(false);
+  expect(drawing.contains(screen.getByRole("button", { name: "Add column" }))).toBe(false);
 
   fireEvent.click(within(drawing).getByRole("button", { name: "Split no more by lr" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add column" }));
   const offer = await screen.findByRole("menuitem", { name: "Split by lr too" });
   expect(offer.textContent).toContain("hidden in every tree");
 });
@@ -85,7 +85,7 @@ test("the launch and the run added as columns: a leaf is a run, named by its con
   const configurations = leaves().length;
 
   for (const level of ["launch", "run"]) {
-    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add column" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: `Split by ${level} too` }));
     expect(await tree.findByRole("button", { name: new RegExp(`^Level ${level}`) })).toBeTruthy();
   }
@@ -127,7 +127,7 @@ test("what the runs' records say is offered once the list of columns is opened: 
   const leaves = () => tree.getAllByRole("button", { name: /^[AB]\d / }).length;
   const configurations = leaves();
 
-  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add column" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Split by torch too" }));
   expect(asked[0]).toEqual(overview.launches.map((launch) => `launch:${launch.launch}`));     // of every launch here
   expect(screen.queryByRole("menuitem", { name: "Split by python too" })).toBeNull();        // the same for all: no column
@@ -140,7 +140,7 @@ test("what the runs' records say is offered once the list of columns is opened: 
 /** Every column there is to add, added, until there are more than fit across. */
 async function widened(scroller: Element) {
   for (;;) {
-    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add column" }));
     const offered = (await screen.findAllByRole("menuitem")).find((item) => /^Split by .* too$/.test(item.getAttribute("aria-label") ?? item.textContent ?? ""));
     if (!offered || scroller.hasAttribute("data-wide")) { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); break; }
     fireEvent.click(offered);
@@ -270,7 +270,7 @@ test("the headings pass under the buttons at the left of their row, never writte
   renderOverviewAt(`/missions/${MISSION_PATH}`);
   fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
   const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
-  const add = screen.getByRole("button", { name: "Add a column" });
+  const add = screen.getByRole("button", { name: "Add column" });
   const ground = [...drawing.querySelectorAll("[data-held-ground]")].find((each) => each.getAttribute("x") === "0")!;
   // To past the last of them (22 wide), over every heading.
   const left = Number.parseFloat((add.closest("div[style*='position: absolute']") as HTMLElement).style.left);

@@ -82,6 +82,11 @@ export interface TreeRuns {
   hiddenAs?: ReadonlyMap<string, string>;
   /** Levels a reader asked to split by (`treeColumns`): split by after the rest, though every run has one value. */
   always?: ReadonlySet<string>;
+  /** What a value is written as in place of itself (a checkpoint's path: the run that saved it). */
+  saidAs?: ReadonlyMap<string, string>;
+  /** Levels known only once more of the runs was read (what the runs they started from differ in): when they come,
+   * what was open stays open. */
+  arrived?: readonly string[];
   /** The experiment each run is, or is of (its graph id), for what else its configuration says (none: not known). */
   experimentOf?: (run: string) => string | null;
 }
@@ -181,11 +186,16 @@ export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
   const order = asked.length ? asked : [...(made.firstLevels ?? [])];
   const counts = valueCounts(made.runs);
   const always = made.always ?? new Set<string>();
-  const build = (runs: readonly TreeRun[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
+  const written = (value: unknown) => {
+    const whole = said(value);
+    const name = made.saidAs?.get(whole);
+    return name === undefined ? { label: whole } : { label: name, whole };
+  };
+  const build = (runs: readonly TreeRun[], used: Set<string>, id: string, level: string | null, called: Pick<TreeNode, "label" | "whole">, depth: number): TreeNode => {
     const next = runs.length > 1 || depth > 0 || always.size > 0 ? nextLevel(runs, used, order, made.seeds, made.lastLevels ?? new Set(), always, counts) : null;
     let children: TreeNode[];
     if (runs.length === 1 && depth > 0 && next === null) {
-      return { id, level, label, depth, children: [], runs: [runs[0]!.run], run: runs[0]!.run };
+      return { id, level, ...called, depth, children: [], runs: [runs[0]!.run], run: runs[0]!.run };
     }
     if (next === null) {
       // Nothing more tells them apart: each is a leaf of its own, named.
@@ -204,12 +214,12 @@ export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
       const deeper = new Set([...used, next]);
       children = values.map((value) => {
         const group = groups.get(said(value))!;
-        return build(group.runs, deeper, `${id}\u0000${next}=${said(value)}`, next, said(value), depth + 1);
+        return build(group.runs, deeper, `${id}\u0000${next}=${said(value)}`, next, written(value), depth + 1);
       });
     }
-    return { id, level, label, depth, children, runs: children.flatMap((child) => child.runs), run: null };
+    return { id, level, ...called, depth, children, runs: children.flatMap((child) => child.runs), run: null };
   };
-  return build(made.runs, new Set(), "", null, made.name, 0);
+  return build(made.runs, new Set(), "", null, { label: made.name }, 0);
 }
 
 /** A node told apart from its levels' order: the values on its path, in any order, those of the levels `ignoring`
@@ -218,23 +228,27 @@ const valuesOf = (id: string, ignoring: readonly string[] = []) => id.split("\u0
   .filter((part) => part !== "" && !ignoring.some((level) => part.startsWith(`${level}=`))).sort().join("\u0000");
 
 /** What is open in `next`, the tree again with its levels in another order: each node whose path has the
- * values of a node open in `before` (lr 0.1 under wd 0 is wd 0 under lr 0.1); the first-open rule when
+ * values of a node open in `before` (lr 0.1 under wd 0 is wd 0 under lr 0.1), and those leading to a run that was in
+ * view, which stays so; the first-open rule when
  * branches were open but none is any more (all closed stays all closed). `ignoring`: levels one of the two trees
  * is split by and the other is not (hidden, shown again, or added): a node is the same whatever its value of them, and
  * a run that was in view stays so where such a level now makes a branch of it. */
 export function reopened(before: TreeNode, expanded: ReadonlySet<string>, next: TreeNode, ignoring: readonly string[] = []): Set<string> {
   const wasOpen = new Set([...expanded].filter((id) => nodeOf(before, id) !== null).map((id) => valuesOf(id, ignoring)));
   const inView = new Set<string>();
+  const runsInView = new Set<string>();
   const look = (node: TreeNode) => {
-    if (node.children.length === 0) inView.add(valuesOf(node.id, ignoring));
-    else if (expanded.has(node.id)) node.children.forEach(look);
+    if (node.children.length === 0) {
+      inView.add(valuesOf(node.id, ignoring));
+      if (node.run !== null) runsInView.add(node.run);
+    } else if (expanded.has(node.id)) node.children.forEach(look);
   };
-  if (ignoring.length > 0) look(before);
+  look(before);
   const open = new Set<string>();
   const walk = (node: TreeNode) => {
     if (node.children.length === 0) return;
     const values = valuesOf(node.id, ignoring);
-    if (node.depth === 0 || wasOpen.has(values) || inView.has(values)) open.add(node.id);
+    if (node.depth === 0 || wasOpen.has(values) || (ignoring.length > 0 && inView.has(values)) || node.runs.some((run) => runsInView.has(run))) open.add(node.id);
     node.children.forEach(walk);
   };
   walk(next);

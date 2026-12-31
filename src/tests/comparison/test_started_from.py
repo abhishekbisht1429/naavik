@@ -118,9 +118,9 @@ def test_an_overview_of_one_launch_names_the_runs_of_another_it_started_from(tmp
     started = {item["name"]: item["started_from"] for item in overview["experiments"]}
     at = {"at": "fine_tuned_model: init", "launch": trained.launch}
     assert started == {
-        "probes/tune/000": [{**at, "name": "probes/sweep/001", "iteration": None,
+        "probes/tune/000": [{**at, "path": here, "name": "probes/sweep/001", "iteration": None,
                              "experiment": trained.experiment("probes/sweep/001")}],
-        "probes/tune/001": [{**at, "name": "probes/sweep/000", "iteration": 4000,
+        "probes/tune/001": [{**at, "path": copied, "name": "probes/sweep/000", "iteration": 4000,
                              "experiment": trained.experiment("probes/sweep/000")}],
         "probes/tune/002": []}
     # The setting's values say it too, by the same rule, though the launch that saved them was not asked about.

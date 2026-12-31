@@ -7,6 +7,7 @@
  * of its own (it may ask for some at launch). A job and a recipe only when the reader adds them. Pure. */
 
 import { experimentTree, jobAndRecipe, type TreeNode, type TreeRuns } from "../../launches/experimentTree";
+import type { RunColumn } from "../../launches/recordColumns";
 import { byRecipe, type OtherLevel, settingKey } from "../../launches/treeColumns";
 import { type Overview, overviewKey, settingNames, startNames } from "./overview";
 
@@ -27,37 +28,12 @@ const RUN_NAMES: Record<RunLevel, string> = {
 export const ADDED_LEVELS: readonly string[] = [...ADDABLE, ...RUN_LEVELS];
 const isRunLevel = (level: string): level is RunLevel => (RUN_LEVELS as readonly string[]).includes(level);
 
-/** Something more told of each run (what its records say: its environment, its devices), as a level of its own. */
-export interface RunColumn {
-  level: string;
-  name: string;
-  /** Each run's value, by its experiment. */
-  of: ReadonlyMap<string, unknown>;
-}
-
 /** What the page knows of the runs beyond the overview: each launch's number, (sides compared) the side each run
  * is on, by its experiment, and what else is told of each (`also`). */
 export interface RunsTold {
   launchNumbers?: ReadonlyMap<string, number>;
   sideOf?: ReadonlyMap<string, string>;
   also?: readonly RunColumn[];
-}
-
-/** What a level of the runs' records is called: `record:<group>/<name>`. */
-export const RECORD_LEVEL = "record:";
-/** The records' groups that tell runs apart (what each cost is no column of a tree). */
-const RECORD_GROUPS: readonly string[] = ["code", "where", "environment", "devices"];
-/** What the launch already says of its runs (the tree's own `commit` and `host`). */
-const SAID_BY_LAUNCH: readonly string[] = ["commit", "host"];
-
-/** The runs' records (`/comparisons/records`) as levels: what they say of the code, the environment and the devices
- * that two runs differ in. */
-export function recordColumns(records: { experiments: readonly string[]; facts: readonly { group: string; name: string; values: readonly unknown[]; differs: boolean }[] }): RunColumn[] {
-  return records.facts.filter((fact) => fact.differs && RECORD_GROUPS.includes(fact.group) && !SAID_BY_LAUNCH.includes(fact.name))
-    .map((fact) => ({
-      level: `${RECORD_LEVEL}${fact.group}/${fact.name}`, name: fact.name,
-      of: new Map(records.experiments.map((experiment, at) => [experiment, fact.values[at] ?? null])),
-    }));
 }
 
 type Experiment = Overview["experiments"][number];

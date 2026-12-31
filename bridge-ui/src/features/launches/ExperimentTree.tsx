@@ -2,21 +2,23 @@
  * the left, a column per level, a setting the sweep varies, the branches curved between them), the runs at the
  * right ends, and to the right of each its checkpoints as dots on one axis of training. A closed branch is one row:
  * a strip of where its runs have checkpoints. Only the rows in view are drawn (tens of thousands of checkpoints draw
- * as fast as a few hundred). With `selecting`: a dot picks a checkpoint, dragging across the axis picks every
+ * as fast as a few hundred). More columns than fit scroll sideways, the rows' ends held at the right. With `selecting`: a dot picks a checkpoint, dragging across the axis picks every
  * checkpoint of the rows dragged over in that part of training (Alt: deselects them), and a branch can be focused
  * for the page's selecting buttons to act on. */
 
 import { Box, Button, Group, RangeSlider, SegmentedControl, Stack, Text } from "@mantine/core";
-import { type KeyboardEvent, type ReactNode, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type PointerEvent as ReactPointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useKept } from "../../ui/kept";
 import { AddColumn } from "../../ui/AddColumn";
-import { useComparedLevels, useTreeColumns } from "./treeColumns";
+import { ColumnMenu, type ColumnSide, useColumnMenu } from "./ColumnMenu";
+import { type OtherLevel, useComparedLevels, useTreeColumns } from "./treeColumns";
 import "../../ui/tree/tree.css";
 import "./ExperimentTree.css";
 
 import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
+import { shortText } from "../comparisons/overview/overview";
 import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
 import { type Fold, foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
@@ -89,7 +91,15 @@ const MIN_SHOWN = 0.01;
 /** How much one step of the wheel (or of a pinch) zooms. */
 const WHEEL_ZOOM = 0.005;
 const LABEL_MAX = 220;
+/** The widest a checkpoint's name is written (px): its launch's mission, and the run that tells it apart. */
+const NAME_MAX = 290;
 const AXIS_MIN = 360;
+/** Where the columns need the room, the checkpoints give up theirs to this (px), and the columns then scroll sideways
+ * up to them; not in a box that leaves the columns less than `COLUMNS_LEAST` (all of it scrolls). */
+const AXIS_LEAST = 220;
+const COLUMNS_LEAST = 200;
+/** A node reached by the keys this near the edge of what is seen of the columns (px) is scrolled into it. */
+const SEEN_PAD = 30;
 /** The narrowest a level's column is made (px). */
 const COLUMN_MIN = 24;
 /** What is left free after the last column's line at least: its marks. */
@@ -127,6 +137,16 @@ function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKi
   return { kind, setKind: (next: AxisKind) => { setKind(next); setShown([0, 1]); }, axis, shown, setShown, range };
 }
 
+/** A label cut to so many characters: a checkpoint's name (one of `names`) in its mission's part, the run that tells
+ * it apart whole; a path by its end; any other by its start. */
+function fitLabel(names: ReadonlySet<string>) {
+  return (text: string, characters: number) => {
+    const run = names.has(text) && text.length > characters ? text.slice(text.indexOf(" ")) : "";
+    const room = characters - run.length;
+    return run !== "" && room > 3 ? clip(text.slice(0, text.length - run.length), room) + run : shortText(text, characters);
+  };
+}
+
 /** `lit`: checkpoints that stand out (the opened analysis's); `analysed`: the analyses of each checkpoint,
  * by checkpoint key (one no longer listed is drawn as analysed, since removed); `branch` and `onBranch`: the
  * branch the page's picking acts on. */
@@ -135,8 +155,15 @@ export interface Folding {
   kept: (run: string, iteration: number) => boolean;
 }
 
-export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold, stages }: {
+const NO_LEVELS: readonly OtherLevel[] = [];
+
+export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = false, selecting, lit, analysed, marks, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold, stages }: {
   runs: TreeRuns;
+  /** Settings it may be split by beside its runs' own (those of the runs they started from: `useRunsTold`). */
+  offered?: readonly OtherLevel[];
+  /** A column's heading offers its values compared, on the Comparisons page (left out: not, as in a dialog, which
+   * going to another page would lose). */
+  comparing?: boolean;
   /** The runs drawn by stage and not along training (an analysis launch's: each runs one pass): the scale is a
    * run's strip (`strip`: the one they all have, its milestones named; null: only its start and end), each row
    * its run's line to where it stands (its progress's `stage`) and what it runs, in words. Nothing to zoom or
@@ -167,7 +194,8 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   // The columns the reader hid (a setting, in every tree) are split by no more, and any other setting of the runs may
   // be split by too (read when asked for).
   const others = useComparedLevels(every);
-  const chosen = useTreeColumns(every, others.levels);
+  const mayAdd = useMemo(() => [...offered, ...others.levels], [offered, others.levels]);
+  const chosen = useTreeColumns(every, mayAdd);
   const runs = chosen.runs;
   // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
   // was left, on this page or the launch's.
@@ -183,8 +211,9 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   const lockedWhy = useMemo(() => lockedBranches(root, locked), [root, locked]);
   const [kept, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root, (node) => lockedWhy.has(node.id)));
   const expanded = useMemo(() => new Set([...kept].filter((id) => !lockedWhy.has(id))), [kept, lockedWhy]);
-  // A column hidden, shown again (here, or in another tree) or added: what was open stays open, whatever its value of it.
-  const apart = [...chosen.hidden.map((level) => `hidden ${level}`), ...chosen.added.map((level) => `added ${level}`)];
+  // A column hidden, shown again (here, or in another tree), added, or known only now: what was open stays open, whatever its value of it.
+  const apart = [...chosen.hidden.map((level) => `hidden ${level}`), ...chosen.added.map((level) => `added ${level}`),
+    ...(every.arrived ?? []).filter((level) => !chosen.hidden.includes(level)).map((level) => `arrived ${level}`)];
   const apartNow = apart.join("\u0000");
   const split = useRef({ root, apart });
   useEffect(() => {
@@ -215,6 +244,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     if (node.depth === 0 || node.level === null) return node.label;
     return layout.levels[node.depth] === null ? `${levelOf(node)}=${node.label}` : node.label;
   };
+  const checkpointNames = useMemo(() => new Set(every.saidAs?.values() ?? []), [every.saidAs]);
   const countText = (node: TreeNode) => (node.children.length === 0 || expanded.has(node.id) ? ""
     : `${plural(node.runs.length, "run")}${lockedWhy.has(node.id) ? `, ${lockedWhy.get(node.id)}` : ""}`);
   const markOf = (node: TreeNode): NonNullable<NodeLook["mark"]> => (node.children.length === 0 ? "ring"
@@ -225,7 +255,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   // Columns: a band per depth, as wide as its longest label shown (the launch's name: left of its ring).
   const widths = new Array<number>(layout.depth + 1).fill(COLUMN_MIN);
   for (const { node } of layout.nodes) {
-    const wide = node.depth === 0 ? Math.min(ROOT_MAX, textWidth(labelText(node), ROOT_SIZE)) : Math.min(LABEL_MAX, textWidth(labelText(node), LABEL_SIZE));
+    const wide = node.depth === 0 ? Math.min(ROOT_MAX, textWidth(labelText(node), ROOT_SIZE)) : Math.min(node.whole === undefined ? LABEL_MAX : NAME_MAX, textWidth(labelText(node), LABEL_SIZE));
     widths[node.depth] = Math.max(widths[node.depth]!, wide + BAND_PAD);
   }
   // A band is also as wide as its heading (short values under a long name): each heading has room before the next.
@@ -257,8 +287,23 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     ...layout.rows.filter((node) => node.depth === layout.depth).map((node) => reachOf(node) + 8));
   /** Where the runs' actions start (`runActions`), and the checkpoints after them (on whole pixels: the axis's places
    * are then exact, a part of training dragged from one tick to another takes in both). */
-  const actionsX = Math.ceil(lastX + tail + roomAfter);
-  const axisStart = actionsX + (runActions ? runActions.width + 8 : 0);
+  const columnsEnd = Math.ceil(lastX + tail + roomAfter);
+  const actionsRoom = runActions ? runActions.width + 8 : 0;
+  const box = useRef<HTMLDivElement>(null);
+  const at = useScrolled(box);
+  const statusColumn = runs.runs.some((item) => item.progress) ? STATUS_COLUMN : 0;
+  const lastColumn = byStage ? SAID_COLUMN : SELECTED_COLUMN;
+  /** What the box leaves the columns and the checkpoints, and, of it, the checkpoints. */
+  const between = at.width - actionsRoom - statusColumn - lastColumn - 12;
+  const axisRoom = between - columnsEnd;
+  /** More columns than fit beside the checkpoints: the row's end (its links, its checkpoints, its status) is held at the
+   * right, and the columns scroll sideways under it (`pan`: how far they are). */
+  const held = axisRoom < AXIS_MIN && between - AXIS_LEAST >= COLUMNS_LEAST;
+  const axisWidth = held ? Math.max(AXIS_LEAST, axisRoom) : Math.max(AXIS_MIN, axisRoom);
+  const actionsX = held ? between - axisWidth : columnsEnd;
+  const beyond = columnsEnd - actionsX;
+  const pan = held ? Math.min(at.left, beyond) : 0;
+  const axisStart = actionsX + actionsRoom;
 
   // Reordering the levels: a heading dragged to another column's place, or moved with Alt and an arrow.
   const headings: Heading[] = layout.levels.flatMap((level, depth) => (level === null ? []
@@ -272,13 +317,14 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     const next = movedLevel(shownOrder, level, to);
     if (next.join("\u0000") !== shownOrder.join("\u0000")) reorder(next);
   };
-  const levelDrag = useLevelDrag(headings, (level, to) => { if (to !== null) moveHeading(level, to); });
-
-  const box = useRef<HTMLDivElement>(null);
-  const at = useScrolled(box);
-  const statusColumn = runs.runs.some((item) => item.progress) ? STATUS_COLUMN : 0;
-  const lastColumn = byStage ? SAID_COLUMN : SELECTED_COLUMN;
-  const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - statusColumn - lastColumn - 12);
+  // What a column offers: under its heading, clicked (a heading let go elsewhere moves its level).
+  const holder = useRef<HTMLDivElement>(null);
+  const menu = useColumnMenu(() => holder.current);
+  const shownLevels = headings.map((heading) => heading.level);
+  const menuOf = menu.open && shownLevels.includes(menu.open.level) ? menu.open : null;
+  const levelDrag = useLevelDrag(headings, (level, to) => { if (to !== null) moveHeading(level, to); else menu.show(level); });
+  const drawing = useRef<SVGSVGElement>(null);
+  const clipped = useId();
   /** The widest the tree is made: the checkpoints keep at least AXIS_MIN. */
   const spanMax = span + Math.max(0, axisWidth - AXIS_MIN);
   /** Where the status column's icons are, and where the selected column starts. */
@@ -294,7 +340,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     if (!element || byStage) return undefined;
     const onWheel = (event: WheelEvent) => {
       const now = wheeling.current;
-      const x = event.clientX - element.getBoundingClientRect().left + element.scrollLeft;
+      const x = event.clientX - (drawing.current ?? element).getBoundingClientRect().left;
       const span = now.shown[1] - now.shown[0];
       if (event.ctrlKey || event.metaKey) {
         if (x < now.axisStart || x > now.axisStart + now.axisWidth) return;
@@ -302,7 +348,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
         const along = (x - now.axisStart) / now.axisWidth;
         const width = span * Math.exp(event.deltaY * WHEEL_ZOOM);
         setShown(fitShown(now.shown[0] + along * span - along * Math.max(MIN_SHOWN, Math.min(1, width)), width));
-      } else if (span < 1 && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+      } else if (span < 1 && x >= now.axisStart && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
         event.preventDefault();
         const sideways = event.deltaX !== 0 ? event.deltaX : event.deltaY;
         setShown(fitShown(now.shown[0] + (sideways / now.axisWidth) * span, span));
@@ -321,7 +367,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   const onScaleMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
     // A heading dragged takes the pointer: no part of training is dragged across meanwhile.
-    if (levelDrag.move(x) || !zoomBand) return;
+    if (levelDrag.move(x + pan) || !zoomBand) return;
     setZoomBand({ ...zoomBand, x1: Math.min(axisStart + axisWidth, Math.max(axisStart, x)) });
   };
   const onScaleUp = () => {
@@ -381,6 +427,8 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     if (element) {
       element.focus();
       focusing.current = false;
+      const x = columns.x[Math.min(entry.placed.node.depth, layout.depth)]!;
+      if (held && focus.dot === null && (x - pan < SEEN_PAD || x - pan > actionsX - SEEN_PAD)) box.current.scrollLeft = x - actionsX / 2;
     } else {
       // Not drawn: scroll it into view; it is focused once drawn.
       box.current.scrollTop = Math.max(0, entry.placed.y * ROW - (at.height - HEADER) / 2);
@@ -524,7 +572,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     const inFocus = branch === node.id;
     const shut = lockedWhy.has(node.id);
     return {
-      title: node.run ?? `${name}: ${plural(node.runs.length, "run")}`,
+      title: [node.run ?? `${name}: ${plural(node.runs.length, "run")}`, node.whole].filter(Boolean).join("\n"),
       mark: markOf(node), colour: selected > 0 ? LIT : undefined, after: countText(node) || undefined,
       chosen: inFocus, opacity: shut ? 0.55 : undefined,
       props: {
@@ -543,7 +591,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     const index = placedOf.get(node.id)!.index;
     const selected = selecting ? selectedUnder(node) : 0;
     // From where the tree ends on this row to where its actions or its checkpoints start.
-    const leader = [lastX + (node.depth === layout.depth ? reachOf(node) + 4 : 0), runActions && node.run !== null ? actionsX - 4 : axisStart - 6];
+    const leader = [lastX - pan + (node.depth === layout.depth ? reachOf(node) + 4 : 0), runActions && node.run !== null ? actionsX - 4 : axisStart - 6];
     const ends = (
       <>
         {leader[1]! - leader[0]! > 4 && (
@@ -660,24 +708,27 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
             + {every.names.get(level) ?? level}
           </Button>
         ))}
-        <AddColumn offers={chosen.first} others={chosen.others} onAdd={chosen.show} label="Add a column" title="Add split" heading="Add split"
-          none="Every column is shown" onOpen={others.ask} more={others.reading} />
+        <AddColumn offers={chosen.first} others={chosen.others} onAdd={chosen.show} label="Add column" title="Add column" heading="Add column"
+          none="Every column is shown" onOpen={others.ask} more={others.reading} worded />
         {others.reader}
         {(selecting || marks) && <DotLegend analysed={Boolean(selecting?.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable}
           others={!fold} selecting={Boolean(selecting)} marks={marks} />}
       </Group>
       <Text size="xs" c="dimmed">
-        {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split, × hides a column).
+        {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split, click it for more, × hides a column).
+        {held && beyond > 0 ? " Scroll sideways over the columns to see them all." : ""}
         {selecting ? ` Click a checkpoint to select it, drag to select a range (Alt: deselect)${selecting.selectable ? "; only analysed ones can be selected" : ""}.` : ""}
         {byStage ? " Each run's line is how far it is through its stages: what it sets up, what it runs, its wrap-up."
           : " Ctrl/⌘ + scroll zooms, or drag across the scale; scroll sideways to pan."}
         {!byStage && kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
         {withoutIteration > 0 && ` ${plural(withoutIteration, "checkpoint")} without an iteration cannot be placed.`}
       </Text>
-      <Box ref={box} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + drawingHeight + 12}px)`}
+      <Box ref={holder} pos="relative">
+      <Box ref={box} className="tree-scroller" data-columns-scroll={(held && beyond > 0) || undefined} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + drawingHeight + 12}px)`}
         style={{ overflow: "auto", position: "relative", userSelect: "none", WebkitUserSelect: "none" }}>
-        <Box style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--tree-ground)", width }}>
-          <svg width={width} height={HEADER} role="group"
+        <div style={{ width: width + (held ? beyond : 0) }}>
+        <Box style={{ position: "sticky", top: 0, left: held ? 0 : undefined, zIndex: 1, background: "var(--tree-ground)", width }}>
+          <svg ref={drawing} width={width} height={HEADER} role="group"
             aria-label={byStage ? "The stages of a run" : "The scale of training: drag across it to zoom in"}
             style={{ display: "block", touchAction: "none" }} onPointerDown={onScaleDown} onPointerMove={onScaleMove}
             onPointerUp={onScaleUp} onPointerCancel={() => { setZoomBand(null); levelDrag.cancel(); }}
@@ -691,8 +742,9 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
               <rect x={Math.min(zoomBand.x0, zoomBand.x1)} y={2} width={Math.abs(zoomBand.x1 - zoomBand.x0)} height={HEADER - 4}
                 fill="var(--mantine-primary-color-light)" stroke="var(--mantine-primary-color-filled)" pointerEvents="none" />
             )}
-            <LevelHeadings headings={headings} drag={levelDrag} onMove={moveHeading} onRemove={chosen.hide}
-              pointerX={(event) => event.clientX - (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect().left} />
+            <Scrolling held={held} clip={`${clipped}-headings`} width={actionsX} top={0} height={HEADER} pan={pan}>
+            <LevelHeadings headings={headings} drag={levelDrag} onMove={moveHeading} onRemove={chosen.hide} onOpen={menu.show}
+              pointerX={(event) => event.clientX - (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect().left + pan} />
             {/* each column's width: a handle after it (not while a heading is dragged over them) */}
             {!levelDrag.now && layout.levels.map((level, depth) => level !== null && (
               <SvgResizeHandle key={`width ${level}`} className="tree-column-handle" x={columns.x[depth]! + widths[depth]! / 2 + LEVEL_GAP / 2} y={4}
@@ -701,6 +753,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
                 onReset={() => setColumnWidths(Object.fromEntries(Object.entries(columnWidths).filter(([key]) => key !== level)))}
                 label={`Width of the ${headingOf(level)} column`} />
             ))}
+            </Scrolling>
             {/* by stage: each milestone named from its mark, cut to its part (whole, and what it is made of, on hover) */}
             {byStage && stages.strip && milestones.map((milestone, index) => (
               <g key={`${milestone.label} ${index}`} className="tree-stage-name" data-kind={milestone.kind}>
@@ -728,7 +781,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
             {byStage && <text x={selectedX} y={HEADING_BASELINE} fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">now</text>}
           </svg>
         </Box>
-        <svg width={width} height={drawingHeight} style={{ display: "block", touchAction: "none", userSelect: "none" }}
+        <svg width={width} height={drawingHeight} style={{ display: "block", position: held ? "sticky" : undefined, left: held ? 0 : undefined, touchAction: "none", userSelect: "none" }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setBand(null)}>
           <g transform={`translate(0 ${rowsTop})`}>
           {/* tick lines down the axis */}
@@ -736,11 +789,17 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
               stroke="var(--mantine-color-default-border)" strokeDasharray="2 4" />
           ))}
+          <Scrolling held={held} clip={`${clipped}-columns`} width={actionsX} top={-rowsTop} height={drawingHeight} pan={pan}>
           <TreeBody layout={layout} columns={columns} drawn={[firstDrawn, lastDrawn]} view={[topRow, bottomRow]}
-            lines={[-rowsTop, drawingHeight - rowsTop]} colour={LIT} label={labelText}
+            lines={[-rowsTop, drawingHeight - rowsTop]} colour={LIT} label={labelText} fit={fitLabel(checkpointNames)}
             // The branches to what is selected are lit, back to the launch.
             branch={(node) => (selecting && selectedUnder(node) > 0 ? { colour: LIT, strong: true, className: "tree-lit-wires" } : {})}
-            node={nodeLook} row={rowOf} nodes={{ role: "tree", "aria-label": `The runs of ${runs.name}` }} />
+            node={nodeLook} nodes={{ role: "tree", "aria-label": `The runs of ${runs.name}` }} />
+          </Scrolling>
+          {held && beyond > 0 && <line x1={actionsX - 1} x2={actionsX - 1} y1={-rowsTop} y2={drawingHeight - rowsTop} stroke="var(--tree-column)" aria-hidden="true" />}
+          {layout.rows.slice(firstDrawn, lastDrawn + 1).map((node, offset) => (
+            <g key={node.id}>{rowOf(node, { y: rowMiddle(firstDrawn + offset) })}</g>
+          ))}
           {band && Math.abs(band.x1 - band.x0) >= 3 && (
             <rect x={Math.min(band.x0, band.x1)} y={Math.floor(Math.min(band.y0, band.y1) / ROW) * ROW}
               width={Math.abs(band.x1 - band.x0)}
@@ -761,9 +820,36 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
             min={spanMin} max={Math.max(span, spanMax)} onChange={(next) => setTreeSpan(Math.round(next))} onReset={() => setTreeSpan(null)}
             label="Width of the tree against the checkpoints" />
         </svg>
+        </div>
+      </Box>
+      <ColumnMenu open={menuOf} name={menuOf ? headingOf(menuOf.level) : ""} levels={shownLevels}
+        sides={comparing && menuOf ? runsByValue(runs, menuOf.level) : null} onMove={moveHeading} onHide={chosen.hide} onClose={menu.close} />
       </Box>
     </Stack>
   );
+}
+
+/** The part of the drawing the tree's columns are in: where the row's end is `held`, no further than it (`width`), and
+ * moved by as much as they are scrolled (`pan`). */
+function Scrolling({ held, clip: id, width, top, height, pan, children }: {
+  held: boolean; clip: string; width: number; top: number; height: number; pan: number; children: ReactNode;
+}) {
+  if (!held) return <>{children}</>;
+  return (
+    <>
+      <clipPath id={id}><rect x={0} y={top} width={Math.max(0, width)} height={height} /></clipPath>
+      <g clipPath={`url(#${id})`}><g transform={`translate(${-pan} 0)`}>{children}</g></g>
+    </>
+  );
+}
+
+/** A side per value of `level` among the tree's runs: the experiments of each, named by the column and the value. */
+function runsByValue(made: TreeRuns, level: string): ColumnSide[] {
+  const root = experimentTree(made, [level]);
+  return root.children.filter((node) => node.level === level).flatMap((node) => {
+    const targets = [...new Set(node.runs.flatMap((run) => made.experimentOf?.(run) ?? []))];
+    return targets.length > 0 ? [{ name: nodeName(node, made.names), targets }] : [];
+  });
 }
 
 /** A break of a folded axis at (`x`, `y`): two slanted strokes, what it hides said on hover and aloud; `cut`: on a line,

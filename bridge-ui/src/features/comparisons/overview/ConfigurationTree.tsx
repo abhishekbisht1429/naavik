@@ -9,8 +9,6 @@
  * scores and stays there with them; every branch runs on to its ring wherever the tree is scrolled to, a column that
  * would pass the rings folding up before them (`folding`). Wider than its panel, it is shown from its leaves' end first. */
 
-import { Menu } from "@mantine/core";
-import { Link } from "@tanstack/react-router";
 import { type KeyboardEvent as ReactKeyboardEvent, memo, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
@@ -25,7 +23,6 @@ import { evenColumns, fits, HEADER, HEADING_SIZE, LABEL_SIZE, MONO, ROW, rowMidd
 import { type FoldEdge, foldTree } from "../../../ui/tree/folding";
 import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } from "../../../ui/tree/layout";
 import { type Heading, HeldGround, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
-import { HeadingMenu, under } from "../../../ui/tree/HeadingMenu";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
 import { useScreenHeight } from "../../../ui/useFillHeight";
@@ -37,9 +34,10 @@ import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDED_LEVELS, configurationOf, type ConfigurationRuns, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels, otherLevels,
-  offeredRunLevels, RECORD_LEVEL, recordColumns, type RunsTold, sidesByLevel,
+  offeredRunLevels, type RunsTold, sidesByLevel,
 } from "./configurationTree";
-import { comparisonOf } from "../search";
+import { ColumnMenu, useColumnMenu } from "../../launches/ColumnMenu";
+import { RECORD_LEVEL, recordColumns } from "../../launches/recordColumns";
 import { BEST_COLOUR, fadedBy, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
 import { plural } from "../../missions/describe";
 
@@ -223,17 +221,13 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
     return { key: level, name, label: `Split by ${name} too` };
   })];
   // A heading clicked (or Enter on it) offers what may be done with its column, under it.
-  const [menu, setMenu] = useState<{ level: string; left: number; top: number } | null>(null);
-  const openMenu = (level: string) => {
-    const heading = [...(holder?.querySelectorAll("[data-level]") ?? [])].find((each) => each.getAttribute("data-level") === level) ?? null;
-    setMenu({ level, ...under(holder, heading) });
-  };
-  const menuOf = menu && shownLevels.includes(menu.level) ? menu : null;
+  const menu = useColumnMenu(() => holder);
+  const menuOf = menu.open && shownLevels.includes(menu.open.level) ? menu.open : null;
   // Compared by a column: a side per value of it, the runs of every configuration with that value.
   const menuSides = useMemo(() => (menuOf ? sidesByLevel(overview, { ...made, parts: every.parts }, menuOf.level, valueOf) : []),
     [menuOf, overview, made, every.parts, valueOf]);
   // A heading let go elsewhere moves its level; let go in place, it was clicked.
-  const drag = useLevelDrag(headings, (level, to) => { if (to !== null) move(level, to); else openMenu(level); });
+  const drag = useLevelDrag(headings, (level, to) => { if (to !== null) move(level, to); else menu.show(level); });
   // Where the pointer is across the drawing, zoomed or not.
   const pointerX = (event: ReactPointerEvent) => zoomed.local(event.clientX, event.clientY).x;
 
@@ -257,7 +251,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
             large as it is. */}
         <g ref={zoomed.pinned} data-pinned>
         <rect x={0} y={0} width={width} height={HEADER - 4} fill="var(--tree-ground)" data-pinned-ground />
-        <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} onOpen={openMenu} fit={shortText} pinned={zoomed} />
+        <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} onOpen={menu.show} fit={shortText} pinned={zoomed} />
         {/* Over the scores' tracks, held at the right as they are (the columns' headings pass under it): what they
             are, which way is better, and their ends. */}
         <HeldGround x={edge} width={width - edge} />
@@ -280,24 +274,9 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
       {/* What else it may be split by: a job, a recipe, each column hidden. Chosen, it is the last column (its
           heading dragged moves it). */}
       {/* What a column's heading offers: the runs compared by it alone (a side per value of it), and its place. */}
-      <HeadingMenu at={menuOf} label={menuOf ? made.names.get(menuOf.level) ?? menuOf.level : ""} onClose={() => setMenu(null)}>
-        {menuOf && (() => {
-          const { level } = menuOf;
-          const name = made.names.get(level) ?? level;
-          const place = shownLevels.indexOf(level);
-          return (
-            <>
-              {menuSides.length > 1
-                ? <Menu.Item renderRoot={(props) => <Link {...props} {...comparisonOf(menuSides)} />} title={`A side per value of ${name}: the runs with each, compared`}>{`Compare by ${name}`}</Menu.Item>
-                : <Menu.Item disabled title={`Runs of one value of ${name} only: nothing to compare`}>{`Compare by ${name}`}</Menu.Item>}
-              <Menu.Item disabled={place === 0} onClick={() => move(level, place - 1)}>Move left</Menu.Item>
-              <Menu.Item disabled={place === shownLevels.length - 1} onClick={() => move(level, place + 1)}>Move right</Menu.Item>
-              <Menu.Item onClick={() => remove(level)}>Hide column</Menu.Item>
-            </>
-          );
-        })()}
-      </HeadingMenu>
-      <AddColumn offers={offers} onAdd={(level) => add(level)} label="Add a column" title="Add split" heading="Add split" others={chosen.others}
+      <ColumnMenu open={menuOf} name={menuOf ? made.names.get(menuOf.level) ?? menuOf.level : ""} levels={shownLevels} sides={menuSides}
+        onMove={move} onHide={remove} onClose={menu.close} />
+      <AddColumn offers={offers} onAdd={(level) => add(level)} label="Add column" title="Add column" heading="Add column" others={chosen.others}
         none="Every column is shown" style={{ top: 4, left: ADD_AT }} onOpen={() => setListOpened(true)}
         more={!listOpened ? "" : records.isLoading ? "reading the runs' code and environment…" : records.error ? "the runs' code and environment cannot be read"
           : offers.length ? undefined : "nothing else tells the runs apart"} />

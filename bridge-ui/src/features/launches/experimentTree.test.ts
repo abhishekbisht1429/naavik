@@ -145,8 +145,8 @@ test("what was open stays open after the levels are reordered; all closed stays 
   const open = reopened(before, new Set([before.id, lr.id, lrWd.id]), next);
   const wd = next.children.find((node) => node.label === "0")!;
   const wdLr = wd.children.find((node) => node.label === "0.1")!;
-  // lr 0.1 is no branch of its own any more; wd 0 under lr 0.1 is lr 0.1 under wd 0.
-  expect([...open].sort()).toEqual([next.id, wdLr.id].sort());
+  // lr 0.1 is no branch of its own any more; wd 0 under lr 0.1 is lr 0.1 under wd 0, and wd 0 leads to its runs, still in view.
+  expect([...open].sort()).toEqual([next.id, wd.id, wdLr.id].sort());
   expect(reopened(before, collapsed(before), next)).toEqual(collapsed(next));
   // Nothing that was open has a place: opened as a tree is first.
   expect(reopened(before, new Set([before.id, lr.id]), next)).toEqual(firstExpanded(next));

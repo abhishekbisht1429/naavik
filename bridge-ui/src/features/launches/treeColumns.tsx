@@ -11,6 +11,7 @@ import { useRemembered } from "../../ui/kept";
 import { valueText } from "../missions/draft";
 import { type TreeRuns, valueCounts } from "./experimentTree";
 import { useHiddenLevels } from "./hiddenLevels";
+import { recordColumns } from "./recordColumns";
 import { settingLabels } from "./resultsTable";
 
 /** A setting a tree's runs have that it is not split by on its own. */
@@ -24,9 +25,12 @@ export interface OtherLevel {
   varied: boolean;
   /** A run's value of it (undefined: it has none). */
   of: (run: string) => unknown;
+  /** What it is a setting of, where not of the runs themselves (the run each started from): heads it in the list. */
+  group?: string;
 }
 
 type Found = Model<"ConfigComparisonView">;
+type Records = Model<"RecordsView">;
 
 /** What the core calls a value a mission's recipe gave. */
 const RECIPE_ORIGINS: readonly string[] = ["override", "vary"];
@@ -67,7 +71,8 @@ export interface TreeColumns {
 const VALUE_SHOWN = 24;
 /** What is said beside a setting's name: that a recipe gave it, its value when every run has the same. */
 function noteOf(made: TreeRuns, level: OtherLevel): string | undefined {
-  const values = new Set(made.runs.map((run) => { const value = level.of(run.run); return value === undefined ? "not set" : valueText(value); }));
+  const written = (value: unknown) => { const text = valueText(value); return made.saidAs?.get(text) ?? text; };
+  const values = new Set(made.runs.map((run) => { const value = level.of(run.run); return value === undefined ? "not set" : written(value); }));
   const [value] = values;
   const same = values.size === 1 ? (value!.length > VALUE_SHOWN ? `${value!.slice(0, VALUE_SHOWN - 1)}…` : value) : undefined;
   return [level.varied ? "varied" : level.overridden ? "overridden" : undefined, same].filter((each) => each !== undefined).join(" · ") || undefined;
@@ -85,7 +90,7 @@ export function useTreeColumns(made: TreeRuns, others: readonly OtherLevel[]): T
   const hiding = useHiddenLevels(split);
   const { first, rest } = useMemo(() => {
     const left = offered.filter((each) => !chosen.includes(each));
-    const offer = (each: OtherLevel): ColumnOffer => ({ key: each.level, name: each.name, label: `Split by ${each.name} too`, note: noteOf(made, each) });
+    const offer = (each: OtherLevel): ColumnOffer => ({ key: each.level, name: each.name, label: `Split by ${each.name} too`, note: noteOf(made, each), group: each.group });
     const ahead = (each: OtherLevel) => each.varied || each.overridden;
     return { first: left.filter(ahead).map(offer), rest: left.filter((each) => !ahead(each)).map(offer) };
   }, [made, offered, chosen]);
@@ -130,18 +135,35 @@ export function comparedLevels(found: Pick<Found, "experiments" | "varying" | "s
 
 const NONE: readonly OtherLevel[] = [];
 
-/** Reads the configurations `target`s name, drawing nothing: there only once they are asked for. */
-function ReadConfigurations({ target, onRead }: { target: string; onRead: (found: Found | "failed" | null) => void }) {
+/** Reads the configurations `target`s name and what their runs recorded, drawing nothing: there only once they are
+ * asked for. */
+function ReadConfigurations({ target, onRead, onRecords }: {
+  target: string; onRead: (found: Found | "failed" | null) => void; onRecords: (found: Records | null) => void;
+}) {
   const init = useMemo(() => ({ params: { query: { target: target.split("\u0000") } } }), [target]);
   const found = useDomain("/api/v1/comparisons/config", init, { refetchOnWindowFocus: false });
+  const records = useDomain("/api/v1/comparisons/records", init, { refetchOnWindowFocus: false });
   const read = found.data ?? (found.error ? "failed" : null);
+  const recorded = records.data ?? null;
   useEffect(() => { onRead(read); }, [read, onRead]);
+  useEffect(() => { onRecords(recorded); }, [recorded, onRecords]);
   return null;
+}
+
+/** What heads the columns of what the runs recorded beside their settings. */
+const RECORDED = "Its code, environment and devices";
+
+/** What two of the runs' records differ in (`recordColumns`) as levels. */
+export function recordLevels(records: Records, experimentOf: (run: string) => string | null): OtherLevel[] {
+  return recordColumns(records, []).map(({ level, name, of }) => ({
+    level, key: level, name, varied: true, overridden: false, group: RECORDED,
+    of: (run) => of.get(experimentOf(run) ?? "") ?? undefined,
+  }));
 }
 
 export interface ComparedLevels {
   levels: readonly OtherLevel[];
-  /** The list of columns was opened: they are read. */
+  /** The list of columns was opened: they are read, and what the runs' records say. */
   ask: () => void;
   /** What is said in the list meanwhile, or when they cannot be read. */
   reading?: string;
@@ -154,15 +176,17 @@ export function useComparedLevels(made: TreeRuns): ComparedLevels {
   const [asked, setAsked] = useState(false);
   const [kept] = useRemembered<string[]>(addedKey(made), []);
   const [found, setFound] = useState<Found | "failed" | null>(null);
+  const [records, setRecords] = useState<Records | null>(null);
   const { runs, experimentOf } = made;
   const target = useMemo(() => [...new Set(runs.flatMap((run) => {
     const experiment = experimentOf?.(run.run);
     return experiment ? [`launch:${experiment.slice("experiment:".length).split("/")[0]}`] : [];
   }))].sort().join("\u0000"), [runs, experimentOf]);
-  const levels = useMemo(() => (found && found !== "failed" && experimentOf ? comparedLevels(found, experimentOf) : NONE), [found, experimentOf]);
+  const levels = useMemo(() => (experimentOf ? [...(found && found !== "failed" ? comparedLevels(found, experimentOf) : NONE),
+    ...(records ? recordLevels(records, experimentOf) : NONE)] : NONE), [found, records, experimentOf]);
   const wanted = target !== "" && (asked || kept.length > 0);
   return {
-    levels, ask: () => setAsked(true), reader: wanted ? <ReadConfigurations target={target} onRead={setFound} /> : null,
+    levels, ask: () => setAsked(true), reader: wanted ? <ReadConfigurations target={target} onRead={setFound} onRecords={setRecords} /> : null,
     reading: target === "" ? undefined : found === "failed" ? "the other settings cannot be read" : found ? undefined : wanted ? "reading the other settings…" : "",
   };
 }
