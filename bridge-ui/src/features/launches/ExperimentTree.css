@@ -111,3 +111,10 @@
 .experiment-tree svg .tree-span-handle:hover .svg-resize-handle-line,
 .experiment-tree svg .tree-span-handle:focus-visible .svg-resize-handle-line,
 .experiment-tree svg .tree-span-handle[data-dragging] .svg-resize-handle-line { opacity: 1; }
+
+/* A run's score: its bar on a track, the number, the best in gold (darker where the page is light). */
+.experiment-tree .tree-score-track { fill: var(--mantine-color-default-border); }
+.experiment-tree .tree-score-number { fill: var(--tree-ink); font-family: var(--mantine-font-family-monospace); font-weight: 600; }
+.experiment-tree .tree-score-none { fill: var(--tree-dim); }
+.experiment-tree .tree-score-best { fill: var(--mantine-color-yellow-9); font-weight: 700; }
+[data-mantine-color-scheme="dark"] .experiment-tree .tree-score-best { fill: #fde89a; }

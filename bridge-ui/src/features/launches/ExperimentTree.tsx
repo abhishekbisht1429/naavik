@@ -34,7 +34,9 @@ import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, type CheckpointMark, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow,
   MARK_NAMES, type MarkState, movedLevel, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
 } from "./experimentTree";
+import type { RunScores } from "./runScores";
 import type { RunStrip } from "./runStages";
+import { SCORE_COLUMN, ScoreMark, scoreSaid } from "./ScoreMark";
 
 /** Selecting checkpoints: those selected (by checkpoint key) and how to change them; `selectable`: the only ones that can
  * be selected (the others drawn faint; none given: every one). */
@@ -98,6 +100,11 @@ const AXIS_MIN = 360;
  * up to them; not in a box that leaves the columns less than `COLUMNS_LEAST` (all of it scrolls). */
 const AXIS_LEAST = 220;
 const COLUMNS_LEAST = 200;
+/** What is free between the columns and the row's end held beside them (px). */
+const HELD_GAP = 14;
+/** The narrowest a wide column, and the launch's name, are made for the others to fit (px). */
+const COLUMN_LEAST = 150;
+const ROOT_LEAST = 90;
 /** A node reached by the keys this near the edge of what is seen of the columns (px) is scrolled into it. */
 const SEEN_PAD = 30;
 /** The narrowest a level's column is made (px). */
@@ -157,10 +164,12 @@ export interface Folding {
 
 const NO_LEVELS: readonly OtherLevel[] = [];
 
-export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = false, selecting, lit, analysed, marks, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold, stages }: {
+export function ExperimentTree({ runs: every, offered = NO_LEVELS, scores, comparing = false, selecting, lit, analysed, marks, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold, stages }: {
   runs: TreeRuns;
   /** Settings it may be split by beside its runs' own (those of the runs they started from: `useRunsTold`). */
   offered?: readonly OtherLevel[];
+  /** Each run's score, in a column at its row's end, beside its status (a closed branch: its best run's). */
+  scores?: RunScores;
   /** A column's heading offers its values compared, on the Comparisons page (left out: not, as in a dialog, which
    * going to another page would lose). */
   comparing?: boolean;
@@ -252,6 +261,16 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
   /** How far a node reaches right of its column's line: its mark, and what is said after it. */
   const reachOf = (node: TreeNode) => nodeReach({ mark: markOf(node), after: countText(node) }, node.depth === 0);
 
+  const box = useRef<HTMLDivElement>(null);
+  const at = useScrolled(box);
+  // What each row's end takes after the columns, beside its checkpoints.
+  const actionsRoom = runActions ? runActions.width + 8 : 0;
+  const statusColumn = runs.runs.some((item) => item.progress) ? STATUS_COLUMN : 0;
+  const scoreColumn = scores ? SCORE_COLUMN : 0;
+  const lastColumn = byStage ? SAID_COLUMN : SELECTED_COLUMN;
+  /** What the box leaves the columns and the checkpoints. */
+  const between = at.width - actionsRoom - statusColumn - scoreColumn - lastColumn - 12;
+
   // Columns: a band per depth, as wide as its longest label shown (the launch's name: left of its ring).
   const widths = new Array<number>(layout.depth + 1).fill(COLUMN_MIN);
   for (const { node } of layout.nodes) {
@@ -260,8 +279,9 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
   }
   // A band is also as wide as its heading (short values under a long name): each heading has room before the next.
   const headingOf = (level: string) => names.get(level) ?? level;
+  const headingRoom = (level: string) => Math.min(LABEL_MAX, textWidth(headingOf(level), HEADING_SIZE, SANS_CHAR)) + REMOVE_ROOM + BAND_PAD;
   layout.levels.forEach((level, depth) => {
-    if (level !== null) widths[depth] = Math.max(widths[depth]!, Math.min(LABEL_MAX, textWidth(headingOf(level), HEADING_SIZE, SANS_CHAR)) + REMOVE_ROOM + BAND_PAD);
+    if (level !== null) widths[depth] = Math.max(widths[depth]!, headingRoom(level));
   });
   // A level's column as wide as it was made (its heading's handle), its labels cut to fit.
   layout.levels.forEach((level, depth) => {
@@ -279,29 +299,37 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
     widths.forEach((width, depth) => { widths[depth] = Math.max(COLUMN_MIN, width * share); });
   }
   const roomAfter = Math.max(0, span - fittedSpan);
+  /** Where the columns end. After the last one's line: half its band (its labels and its heading are centred on the
+   * line, its × after the heading), and whatever reaches further there (a closed branch's count would run into the checkpoints: there it counts). */
+  const reaches = layout.rows.filter((node) => node.depth === layout.depth).map((node) => reachOf(node) + 8);
+  const endOf = (bands: readonly number[]) => Math.ceil(bandColumns(bands, LEVEL_GAP).x[layout.depth]!
+    + Math.max(TAIL, layout.depth > 0 ? bands[layout.depth]! / 2 + (layout.levels[layout.depth] ? REMOVE_ROOM / 2 : 0) : 0, ...reaches) + roomAfter);
+  // More than fits beside the checkpoints at their least: the wide columns give way first (their labels cut to fit), but
+  // those made as wide as they are.
+  const tooWide = between - AXIS_LEAST >= COLUMNS_LEAST ? endOf(widths) - (between - AXIS_LEAST - HELD_GAP) : 0;
+  if (tooWide > 0 && treeSpan === null) {
+    const spare = widths.map((width, depth) => {
+      const level = layout.levels[depth] ?? null;
+      if (level !== null && columnWidths[level] !== undefined) return 0;
+      return Math.max(0, width - (depth === 0 ? ROOT_LEAST : Math.max(COLUMN_LEAST, level === null ? 0 : headingRoom(level))));
+    });
+    const share = Math.min(1, tooWide / Math.max(1, spare.reduce((sum, each) => sum + each, 0)));
+    widths.forEach((width, depth) => { widths[depth] = width - spare[depth]! * share; });
+  }
   const columns = bandColumns(widths, LEVEL_GAP);
   const lastX = columns.x[layout.depth]!;
-  // After the last column's line: half its band (its labels and its heading are centred on the line), and whatever
-  // reaches further there (a closed branch's count would run into the checkpoints: there it counts).
-  const tail = Math.max(TAIL, layout.depth > 0 ? widths[layout.depth]! / 2 : 0,
-    ...layout.rows.filter((node) => node.depth === layout.depth).map((node) => reachOf(node) + 8));
   /** Where the runs' actions start (`runActions`), and the checkpoints after them (on whole pixels: the axis's places
    * are then exact, a part of training dragged from one tick to another takes in both). */
-  const columnsEnd = Math.ceil(lastX + tail + roomAfter);
-  const actionsRoom = runActions ? runActions.width + 8 : 0;
-  const box = useRef<HTMLDivElement>(null);
-  const at = useScrolled(box);
-  const statusColumn = runs.runs.some((item) => item.progress) ? STATUS_COLUMN : 0;
-  const lastColumn = byStage ? SAID_COLUMN : SELECTED_COLUMN;
-  /** What the box leaves the columns and the checkpoints, and, of it, the checkpoints. */
-  const between = at.width - actionsRoom - statusColumn - lastColumn - 12;
+  const columnsEnd = endOf(widths);
   const axisRoom = between - columnsEnd;
   /** More columns than fit beside the checkpoints: the row's end (its links, its checkpoints, its status) is held at the
    * right, and the columns scroll sideways under it (`pan`: how far they are). */
   const held = axisRoom < AXIS_MIN && between - AXIS_LEAST >= COLUMNS_LEAST;
-  const axisWidth = held ? Math.max(AXIS_LEAST, axisRoom) : Math.max(AXIS_MIN, axisRoom);
+  const axisWidth = held ? Math.max(AXIS_LEAST, axisRoom - HELD_GAP) : Math.max(AXIS_MIN, axisRoom);
   const actionsX = held ? between - axisWidth : columnsEnd;
-  const beyond = columnsEnd - actionsX;
+  /** Where the columns are seen up to, and how far they go on past it. */
+  const seenTo = held ? actionsX - HELD_GAP : columnsEnd;
+  const beyond = columnsEnd - seenTo;
   const pan = held ? Math.min(at.left, beyond) : 0;
   const axisStart = actionsX + actionsRoom;
 
@@ -327,9 +355,10 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
   const clipped = useId();
   /** The widest the tree is made: the checkpoints keep at least AXIS_MIN. */
   const spanMax = span + Math.max(0, axisWidth - AXIS_MIN);
-  /** Where the status column's icons are, and where the selected column starts. */
+  /** Where the status column's icons are, and where the score and the selected columns start. */
   const statusX = axisStart + axisWidth + 4 + statusColumn / 2;
-  const selectedX = axisStart + axisWidth + statusColumn + 16;
+  const scoreX = axisStart + axisWidth + statusColumn + 16;
+  const selectedX = scoreX + scoreColumn;
   const zoomed = shown[0] > 0 || shown[1] < 1;
   /** The fraction of the axis at `x` (px, in the drawing). */
   const fractionAt = (x: number) => shown[0] + ((x - axisStart) / axisWidth) * (shown[1] - shown[0]);
@@ -376,7 +405,7 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
     const [from, to] = [Math.min(zoomBand.x0, zoomBand.x1), Math.max(zoomBand.x0, zoomBand.x1)];
     if (to - from >= 4) setShown(fitShown(fractionAt(from), fractionAt(to) - fractionAt(from)));
   };
-  const width = axisStart + axisWidth + statusColumn + lastColumn;
+  const width = axisStart + axisWidth + statusColumn + scoreColumn + lastColumn;
   const xOf = (value: number) => axisStart + ((value - range[0]) / (range[1] - range[0] || 1)) * axisWidth;
   const valueOf = (x: number) => range[0] + ((x - axisStart) / axisWidth) * (range[1] - range[0]);
 
@@ -428,7 +457,7 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
       element.focus();
       focusing.current = false;
       const x = columns.x[Math.min(entry.placed.node.depth, layout.depth)]!;
-      if (held && focus.dot === null && (x - pan < SEEN_PAD || x - pan > actionsX - SEEN_PAD)) box.current.scrollLeft = x - actionsX / 2;
+      if (held && focus.dot === null && (x - pan < SEEN_PAD || x - pan > seenTo - SEEN_PAD)) box.current.scrollLeft = x - seenTo / 2;
     } else {
       // Not drawn: scroll it into view; it is focused once drawn.
       box.current.scrollTop = Math.max(0, entry.placed.y * ROW - (at.height - HEADER) / 2);
@@ -568,6 +597,7 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
       node.children.length > 0 ? plural(node.runs.length, "run") : null,
       lockedWhy.get(node.id) ?? null,
       selected > 0 ? `${selected} selected` : null,
+      scores ? scoreSaid(scores, node.runs) || null : null,
     ].filter(Boolean).join(", ");
     const inFocus = branch === node.id;
     const shut = lockedWhy.has(node.id);
@@ -601,6 +631,7 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
         {selecting && selected > 0 && (
           <text x={selectedX} y={y + 4} fontSize={11} fill={LIT} aria-hidden="true">{selected}</text>
         )}
+        {scores && <ScoreMark scores={scores} runs={node.runs} x={scoreX} y={y} />}
       </>
     );
     if (byStage && node.run === null) {
@@ -742,7 +773,7 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
               <rect x={Math.min(zoomBand.x0, zoomBand.x1)} y={2} width={Math.abs(zoomBand.x1 - zoomBand.x0)} height={HEADER - 4}
                 fill="var(--mantine-primary-color-light)" stroke="var(--mantine-primary-color-filled)" pointerEvents="none" />
             )}
-            <Scrolling held={held} clip={`${clipped}-headings`} width={actionsX} top={0} height={HEADER} pan={pan}>
+            <Scrolling held={held} clip={`${clipped}-headings`} width={seenTo} top={0} height={HEADER} pan={pan}>
             <LevelHeadings headings={headings} drag={levelDrag} onMove={moveHeading} onRemove={chosen.hide} onOpen={menu.show}
               pointerX={(event) => event.clientX - (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect().left + pan} />
             {/* each column's width: a handle after it (not while a heading is dragged over them) */}
@@ -777,6 +808,11 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
             {folds.map((each) => <FoldBreak key={each.at} x={xOf(each.at)} y={HEADER - 14} said={foldText(each, kind)} />)}
             {/* the headings of what is after the checkpoints, written as the levels' are */}
             {statusColumn > 0 && <text x={statusX} y={HEADING_BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">status</text>}
+            {scores && (
+              <text x={scoreX} y={HEADING_BASELINE} fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">
+                <title>{scores.said}</title>score
+              </text>
+            )}
             {selecting && <text x={selectedX} y={HEADING_BASELINE} fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">selected</text>}
             {byStage && <text x={selectedX} y={HEADING_BASELINE} fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">now</text>}
           </svg>
@@ -789,14 +825,14 @@ export function ExperimentTree({ runs: every, offered = NO_LEVELS, comparing = f
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
               stroke="var(--mantine-color-default-border)" strokeDasharray="2 4" />
           ))}
-          <Scrolling held={held} clip={`${clipped}-columns`} width={actionsX} top={-rowsTop} height={drawingHeight} pan={pan}>
+          <Scrolling held={held} clip={`${clipped}-columns`} width={seenTo} top={-rowsTop} height={drawingHeight} pan={pan}>
           <TreeBody layout={layout} columns={columns} drawn={[firstDrawn, lastDrawn]} view={[topRow, bottomRow]}
             lines={[-rowsTop, drawingHeight - rowsTop]} colour={LIT} label={labelText} fit={fitLabel(checkpointNames)}
             // The branches to what is selected are lit, back to the launch.
             branch={(node) => (selecting && selectedUnder(node) > 0 ? { colour: LIT, strong: true, className: "tree-lit-wires" } : {})}
             node={nodeLook} nodes={{ role: "tree", "aria-label": `The runs of ${runs.name}` }} />
           </Scrolling>
-          {held && beyond > 0 && <line x1={actionsX - 1} x2={actionsX - 1} y1={-rowsTop} y2={drawingHeight - rowsTop} stroke="var(--tree-column)" aria-hidden="true" />}
+          {held && beyond > 0 && <line x1={seenTo} x2={seenTo} y1={-rowsTop} y2={drawingHeight - rowsTop} stroke="var(--tree-column)" aria-hidden="true" />}
           {layout.rows.slice(firstDrawn, lastDrawn + 1).map((node, offset) => (
             <g key={node.id}>{rowOf(node, { y: rowMiddle(firstDrawn + offset) })}</g>
           ))}

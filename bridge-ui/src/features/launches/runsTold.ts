@@ -1,15 +1,22 @@
 /** What the core tells of a tree's runs beside their own settings: the run each one started from (the training whose
  * checkpoint it was given; of an analysis, the one it analyses), read once per tree with the settings of those runs.
  * A setting they differ in is a column of the tree from the start, any other one offered (`sourceLevels`); a
- * checkpoint's path is written as the run that saved it (`checkpointNames`). */
+ * checkpoint's path is written as the run that saved it (`checkpointNames`). And, asked, each run's score
+ * (`runScores`), by the outcome chosen for its mission. */
 
-import { useMemo } from "react";
+import { keepPreviousData } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 
+import { ApiError } from "../../api/client";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { parseReference } from "../checkpoints/references";
-import { checkpointNames, type CheckpointSource, launchNumbers, type Overview } from "../comparisons/overview/overview";
+import { useRemembered } from "../../ui/kept";
+import {
+  checkpointNames, type CheckpointSource, launchesFile, launchNumbers, type Overview, type OverviewAsked, overviewQuery,
+} from "../comparisons/overview/overview";
 import { type TreeRuns, valueCounts } from "./experimentTree";
+import { type RunScores, runScores } from "./runScores";
 import { comparedLevels, type OtherLevel } from "./treeColumns";
 
 type StartedFrom = Model<"StartedFromView">;
@@ -111,21 +118,54 @@ function sourcesOf(overview: Pick<Overview, "experiments" | "launches"> | undefi
   };
 }
 
+/** What scores the runs, and to choose it. */
+export interface Outcome {
+  overview: Overview;
+  asked: OverviewAsked;
+  onAsk: (asked: OverviewAsked) => void;
+  numbers: ReadonlyMap<string, number>;
+  /** What was chosen for the mission is not of these runs: they are scored as if nothing was. */
+  refused: boolean;
+}
+
 export interface RunsTold {
   /** The tree's runs, split by what the runs they started from differ in. */
   runs: TreeRuns;
   /** Every setting of those runs, to be split by too. */
   offered: readonly OtherLevel[];
+  /** Asked `scored`, once read: the runs' scores (null: nothing scores them) and what they are of. */
+  scores: RunScores | null;
+  outcome: Outcome | null;
 }
 
+/** How often the runs are read again while one of them runs or waits. */
+const LIVE_EVERY_MS = 30_000;
+const NOTHING_ASKED: OverviewAsked = {};
+
 /** What is told of `made`'s runs, read as the tree is first drawn: the tree is drawn meanwhile, and without it where
- * it cannot be read. */
-export function useRunsTold(made: TreeRuns): RunsTold {
+ * it cannot be read. `scored`: their scores too, by the outcome chosen for their mission file (`file`, or as the core
+ * names it), the same as on that mission's page. */
+export function useRunsTold(made: TreeRuns, { scored = false, file = null }: { scored?: boolean; file?: string | null } = {}): RunsTold {
   const target = useMemo(() => launchesOf(made).map((launch) => `launch:${launch}`), [made]);
-  const asked = target.join("\u0000");
-  const query = useMemo(() => ({ params: { query: { target } } }), [asked]); // eslint-disable-line react-hooks/exhaustive-deps
-  const overview = useDomain("/api/v1/missions/overview", query, { enabled: target.length > 0, refetchOnWindowFocus: false });
-  const { startedFrom, names } = useMemo(() => sourcesOf(overview.data), [overview.data]);
+  const targets = target.join("\u0000");
+  const [fileRead, setFileRead] = useState<string | null>(null);
+  const [kept, setKept] = useRemembered<OverviewAsked>(`missionOverview:asked:${file ?? fileRead ?? targets}`, NOTHING_ASKED);
+  // The launches a mission's page shows are that page's own: these are the tree's.
+  const wanted = useMemo(() => { const { launches: _, ...outcome } = kept; return scored ? outcome : NOTHING_ASKED; }, [kept, scored]);
+  const asks = Object.keys(wanted).length > 0;
+  const query = useMemo(() => ({ params: { query: overviewQuery({ targets: target }, wanted) } }), [targets, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plain = useMemo(() => ({ params: { query: { target } } }), [targets]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reading = {
+    refetchOnWindowFocus: false, placeholderData: keepPreviousData,
+    refetchInterval: ({ state }: { state: { data?: Overview } }) => (scored && state.data?.experiments.some(goesOn) ? LIVE_EVERY_MS : false as const),
+  };
+  const chosen = useDomain("/api/v1/missions/overview", query, { ...reading, enabled: target.length > 0 });
+  const refused = asks && chosen.error instanceof ApiError && chosen.error.status >= 400 && chosen.error.status < 500;
+  const unchosen = useDomain("/api/v1/missions/overview", plain, { ...reading, enabled: target.length > 0 && refused });
+  const overview = refused ? unchosen.data : chosen.data;
+  const named = overview ? launchesFile(overview, overview.launches.map((launch) => launch.launch)) : null;
+  useEffect(() => { if (named !== null) setFileRead(named); }, [named]);
+  const { startedFrom, names } = useMemo(() => sourcesOf(overview), [overview]);
   const groups = useMemo(() => sourceGroups(made, startedFrom), [made, startedFrom]);
   const sources = useMemo(() => {
     const experiments = [...new Set([...groups.values()].flatMap((group) => [...group.values()]))].sort();
@@ -134,10 +174,20 @@ export function useRunsTold(made: TreeRuns): RunsTold {
   }, [groups]);
   const sourceQuery = useMemo(() => ({ params: { query: { target: sources } } }), [sources.join("\u0000")]); // eslint-disable-line react-hooks/exhaustive-deps
   const settings = useDomain("/api/v1/comparisons/config", sourceQuery, { enabled: sources.length > 0, refetchOnWindowFocus: false });
-  const heading = overview.data?.kind === "analysis" ? "Of the run it analyses" : "Of the run it started from";
+  const heading = overview?.kind === "analysis" ? "Of the run it analyses" : "Of the run it started from";
   const offered = useMemo(() => (settings.data && sources.length > 0 ? sourceLevels(settings.data, groups, heading) : NO_LEVELS),
     [settings.data, sources.length, groups, heading]);
   const written = useMemo(() => writtenAs(made, startedFrom, names), [made, startedFrom, names]);
   const runs = useMemo(() => withSources(made, offered, written), [made, offered, written]);
-  return { runs, offered };
+  const scores = useMemo(() => (scored && overview ? runScores(overview, made) : null), [scored, overview, made]);
+  return {
+    runs, offered, scores,
+    outcome: scored && overview ? {
+      overview, asked: refused ? NOTHING_ASKED : wanted, numbers: launchNumbers(overview), refused,
+      onAsk: (next) => setKept((now) => ({ ...next, launches: now.launches })),
+    } : null,
+  };
 }
+
+/** Whether a run may yet write more to score it by. */
+const goesOn = (experiment: Pick<Overview["experiments"][number], "state">) => experiment.state === "running" || experiment.state === "queued";

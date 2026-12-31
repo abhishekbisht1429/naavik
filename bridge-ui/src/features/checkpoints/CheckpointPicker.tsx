@@ -61,8 +61,8 @@ const runOfKey = (key: string) => key.slice(key.indexOf("@") + 1);
 /** The checkpoints of `listed` to pick from: its experiment tree; one checkpoint, or (`several`) any. `wanted`: the
  * runs clicked on the graph since it last took them (`onWanted`: taken, with those that have no checkpoint): each
  * takes its newest checkpoint, or, already picked, is taken out. `onRuns`: the runs with a checkpoint picked. */
-function PickOnTree({ listed, launch, several, initial, wanted, onWanted, onRuns, onPick }: {
-  listed: Listed; launch: string; several: boolean; initial: CheckpointReference | null;
+function PickOnTree({ listed, launch, file, several, initial, wanted, onWanted, onRuns, onPick }: {
+  listed: Listed; launch: string; file: string | null; several: boolean; initial: CheckpointReference | null;
   wanted: readonly string[]; onWanted: (without: string[]) => void; onRuns: (runs: string[]) => void;
   onPick: (references: CheckpointReference[]) => void;
 }) {
@@ -111,7 +111,7 @@ function PickOnTree({ listed, launch, several, initial, wanted, onWanted, onRuns
       <Text size="xs" c="dimmed">
         {several ? "Pick the checkpoints to start from: one experiment each." : "Pick the checkpoint to start from."}
       </Text>
-      <RunsTree runs={runs} selecting={{ selected, onSelected: select }} checkpointsLit />
+      <RunsTree scored file={file} runs={runs} selecting={{ selected, onSelected: select }} checkpointsLit />
       <Group gap="xs">
         <Text size="sm">Take</Text>
         <SegmentedControl size="xs" value={which} onChange={(value) => setWhich(value as Which)} aria-label="Which checkpoint is taken"
@@ -157,6 +157,8 @@ export function CheckpointPicker({ current = "", several = false, campaign = nul
   };
   const told = (picked: string[]) => setRuns((before) => (before.join("\n") === picked.join("\n") ? before : picked));
   const launches = usePaged("/api/v1/missions", { params: { query: { limit: 200 } } });
+  const listing = launches.items.find((item) => item.mission === launch);
+  const file = listing?.file_now ?? listing?.launched_file ?? null;
   const groups = useMemo(() => {
     const listed = launchGroups(launches.items, campaign);
     // The launch the field names stays offered, listed or not.
@@ -177,7 +179,7 @@ export function CheckpointPicker({ current = "", several = false, campaign = nul
         {launch && (
           <CheckpointsRead key={launch} mission={launch}>
             {(listed) => (
-              <PickOnTree listed={listed} launch={launch} several={several} initial={initial} wanted={wanted}
+              <PickOnTree listed={listed} launch={launch} file={file} several={several} initial={initial} wanted={wanted}
                 onWanted={(none) => { setWanted([]); setWithout(none); }} onRuns={told} onPick={onPick} />
             )}
           </CheckpointsRead>

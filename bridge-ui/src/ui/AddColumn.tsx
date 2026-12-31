@@ -6,6 +6,8 @@ import { ActionIcon, Button, Menu, TextInput } from "@mantine/core";
 import { IconColumnInsertRight } from "@tabler/icons-react";
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from "react";
 
+import { keepsEscape } from "./keepsEscape";
+
 export interface ColumnOffer {
   key: string;
   name: string;
@@ -56,6 +58,13 @@ export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, 
       {offer.name}
     </Menu.Item>
   );
+  /** The columns of the list's own heading, then each group's under its own. */
+  const grouped = (among: readonly ColumnOffer[]) => [undefined, ...new Set(among.flatMap((offer) => offer.group ?? []))].map((group) => (
+    <Fragment key={group ?? ""}>
+      {group !== undefined && <Menu.Label>{group}</Menu.Label>}
+      {among.filter((offer) => offer.group === group).map(item)}
+    </Fragment>
+  ));
   return (
     <div style={style ? { position: "absolute", ...style } : undefined}>
       <Menu position="bottom-start" withinPortal onOpen={onOpen} onClose={() => { setAll(false); setSought(""); }}>
@@ -68,15 +77,9 @@ export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, 
               </ActionIcon>
             )}
         </Menu.Target>
-        <Menu.Dropdown ref={list}>
+        <Menu.Dropdown ref={list} {...keepsEscape}>
           <Menu.Label>{heading}</Menu.Label>
-          {offers.filter((offer) => offer.group === undefined).map(item)}
-          {[...new Set(offers.flatMap((offer) => (offer.group === undefined ? [] : [offer.group])))].map((group) => (
-            <Fragment key={group}>
-              <Menu.Label>{group}</Menu.Label>
-              {offers.filter((offer) => offer.group === group).map(item)}
-            </Fragment>
-          ))}
+          {grouped(offers)}
           {others.length > 0 && !all && (
             <Menu.Item closeMenuOnClick={false} onClick={() => setAll(true)}
               rightSection={<span style={{ fontSize: 11, opacity: 0.6 }}>{others.length}</span>}>More…</Menu.Item>
@@ -89,7 +92,7 @@ export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, 
                 <TextInput size="xs" data-autofocus autoFocus aria-label="Find a setting" placeholder="Find a setting" value={sought}
                   onChange={(event) => setSought(event.currentTarget.value)} />
               </div>
-              {found.map(item)}
+              {grouped(found)}
               {found.length === 0 && <Menu.Label>no setting of that name</Menu.Label>}
             </>
           )}

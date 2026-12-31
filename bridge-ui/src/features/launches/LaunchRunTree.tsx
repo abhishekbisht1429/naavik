@@ -159,8 +159,8 @@ function NewAnalysis({ cards, card, reading, onCard, selected, campaigns, traini
   );
 }
 
-function Analysing({ listed, host, campaign, experiment, active, progress, scheduled, attempts, runActions }: {
-  listed: Listed; host: string | null; campaign: string | null; experiment?: string; active: boolean;
+function Analysing({ listed, file, host, campaign, experiment, active, progress, scheduled, attempts, runActions }: {
+  listed: Listed; file: string | null; host: string | null; campaign: string | null; experiment?: string; active: boolean;
   progress: ReadonlyMap<string, RunProgress>; scheduled: ReadonlyMap<string, string>; attempts: ReadonlyMap<string, number>;
   /** What each run's row offers after its name (its links). */
   runActions: { width: number; render: (run: string) => ReactNode };
@@ -228,7 +228,7 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
         {experiment && latestOf(listed, experiment).size === 0 && (
           <Text size="xs" c="yellow.8">{experiment} has no complete checkpoint listed here.</Text>
         )}
-        <RunsTree comparing runs={treeRuns} selecting={{ selected: selected, onSelected: setSelected, selectable: listedKeys }} lit={open?.covered}
+        <RunsTree comparing scored file={file} runs={treeRuns} selecting={{ selected: selected, onSelected: setSelected, selectable: listedKeys }} lit={open?.covered}
           analysed={at} checkpointsLit runActions={runActions} branch={branch?.id ?? null} onBranch={onBranch} />
         {scope && (
           <Group gap={6} aria-label="Focused branch">
@@ -299,6 +299,7 @@ const NO_PROGRESS: ReadonlyMap<string, RunProgress> = new Map();
 export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: Status; experiment?: string; runsOnly?: boolean }) {
   const mission = data.mission.mission;
   const active = data.mission.active ?? false;
+  const file = data.mission.file_now ?? data.mission.launched_file ?? null;
   const live = useStream(
     streamUrl("/api/v1/missions/{mission}/progress/events", { path: { mission }, query: { follow: active } }),
     foldProgress, NO_PROGRESS, null,
@@ -317,7 +318,7 @@ export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: St
   const statusRuns = useMemo(() => withProgress(runsOfListing({
     warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], settings: row.settings, checkpoints: [] })),
   }), live.state, scheduled, attempts), [mission, data.experiments, live.state, scheduled, attempts]);
-  const unlisted = data.experiments.length > 0 ? <RunsTree comparing runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
+  const unlisted = data.experiments.length > 0 ? <RunsTree comparing scored file={file} runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
   const unfollowed = live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>;
   const staged = useMemo(() => (runsOnly ? withStages(statusRuns, live.state) : null), [runsOnly, statusRuns, live.state]);
   if (staged) {
@@ -326,7 +327,7 @@ export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: St
         <Title order={4}>Runs</Title>
         {unfollowed}
         {data.experiments.length > 0
-          ? <RunsTree comparing runs={staged.runs} stages={{ strip: staged.strip }} runActions={runActions} />
+          ? <RunsTree comparing scored file={file} runs={staged.runs} stages={{ strip: staged.strip }} runActions={runActions} />
           : <Text size="sm" c="dimmed">No runs reported yet.</Text>}
       </Stack>
     );
@@ -344,7 +345,7 @@ export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: St
           </Stack>
         )}>
         {(listed) => (
-          <Analysing listed={listed} host={data.mission.launched_with_host ?? null} campaign={data.mission.campaign ?? null}
+          <Analysing listed={listed} file={file} host={data.mission.launched_with_host ?? null} campaign={data.mission.campaign ?? null}
             experiment={experiment} active={active || data.experiments.some(isActive)} progress={live.state} scheduled={scheduled} attempts={attempts}
             runActions={runActions} />
         )}
