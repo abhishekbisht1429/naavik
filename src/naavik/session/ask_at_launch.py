@@ -44,11 +44,18 @@ def asked_in(value: Any, at: tuple = ()) -> Iterator[tuple]:
 
 
 def place_text(at: Sequence) -> str:
-    """A place as it is written: `optimizer.kwargs.lr`, `transforms[0].size`."""
+    """A place as an override names it (`--override PLACE=VALUE`):
+    `optimizer.kwargs.lr`, `transforms[0].size`, `layers[block.0]` (a key with
+    a dot); in a component listed in a group, `checkpointer:checkpoint_every`."""
+    from naavik.components.config import COMPONENT_GROUPS
+
+    component = ""
+    if len(at) > 2 and at[0] in COMPONENT_GROUPS:
+        component, at = f"{at[1]}:", at[2:]
     text = ""
     for part in at:
-        text += f"[{part}]" if isinstance(part, int) else f".{part}" if text else str(part)
-    return text
+        text += f"[{part}]" if isinstance(part, int) or "." in str(part) else f".{part}" if text else str(part)
+    return component + text
 
 
 def unanswered_problem(place: str) -> str:

@@ -18,7 +18,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { Loading } from "../../ui/Loading";
 import { ChooseCheckpoint } from "../checkpoints/CheckpointPicker";
 import { isCheckpointField } from "../checkpoints/references";
-import { isAsked, type Schema, tagOf } from "../configs/session";
+import { addressOf, type Schema, stillAsked, tagOf } from "../configs/session";
 import { addressKey, addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, selectionRulesOf, unanswered } from "../missions/draft";
 import { Combinations } from "../missions/Combinations";
 import { OptionalRows, type PlaceKinds } from "../missions/RecipeRows";
@@ -265,17 +265,13 @@ function useAsked(edit: Edit, analysis: boolean, rows: Mission): AskedPlace[] {
   return useMemo(() => {
     const overrides = edit?.overrides ?? [];
     const places = addresses.data?.places ?? [];
-    const schemas = new Map(places.map((place) => [place.at.join("."), place.field_schema as Schema | undefined]));
-    const asks = (override: (typeof overrides)[number]) => isAsked(override.value?.text, override.value?.tag);
-    const given = new Set(overrides.filter((override) => !asks(override)).map((override) => override.path));
+    const schemas = new Map(places.map((place) => [addressOf(place.at), place.field_schema as Schema | undefined]));
     const left = new Set(unanswered(recipeOf(rows), places.map((place) => place.address as MissionAddress)).map(placeKey));
     const written = places
       .filter((place) => place.asked && left.has(placeKey(place.address))
         && !(analysis && placeKey(place.address) === placeKey(DEFAULT_CHECKPOINT_INTO)))
-      .map((place) => place.at.join("."))
-      .filter((path) => !given.has(path));
-    const paths = [...new Set([...written, ...overrides.filter(asks).map((override) => override.path)])];
-    return paths.map((path) => ({ path, schema: schemas.get(path) }));
+      .map((place) => addressOf(place.at));
+    return [...new Set(stillAsked(written, overrides))].map((path) => ({ path, schema: schemas.get(path) }));
   }, [edit, analysis, rows, addresses.data]);
 }
 

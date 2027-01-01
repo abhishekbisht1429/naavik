@@ -3,12 +3,16 @@ a note of what it asks; a session built from it directly is refused, naming the 
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import sys
+from typing import Annotated, TypedDict
 
 import pytest
 
 from tests.session import check_components
+from naavik.components import Resource, component_config_problems
+from naavik.components.json_schema import Minimum
 from naavik.session import TrainingSession, check_session_config, plan_execution_graph
 from naavik.session.ask_at_launch import ASK_AT_LAUNCH, asked_in, place_text
 
@@ -108,3 +112,67 @@ def test_a_component_that_asks_is_planned_where_it_goes(tmp_path):
         return [node.name for node in graph.nodes], [(edge.source, edge.target) for edge in graph.edges]
 
     assert planned(ASK_AT_LAUNCH) == planned(2)
+
+
+# Asked inside a mapping or a list ----------------------------------------------------------------
+
+def test_a_place_is_written_as_an_override_names_it():
+    from naavik.config_files.address import parse_address
+
+    session = {"model": {"layers": {"block.0": ASK_AT_LAUNCH, 3: ASK_AT_LAUNCH}, "betas": [0.9, ASK_AT_LAUNCH]},
+               "hooks": {"checkpointer": {"checkpoint_every": ASK_AT_LAUNCH}}}
+    written = [place_text(at) for at in asked_in(session)]
+    assert written == ["model.layers[block.0]", "model.layers[3]", "model.betas[1]", "checkpointer:checkpoint_every"]
+    assert all(parse_address({"path": place.partition(":")[2] or place}, "place")[1] == [] for place in written)
+
+
+class Group(TypedDict):
+    lr: float
+    decay: float
+
+
+@dataclasses.dataclass
+class Settings:
+    group: Group
+    sizes: list[Annotated[int, Minimum(1)]] = dataclasses.field(default_factory=list)
+    rates: dict[str, float] = dataclasses.field(default_factory=dict)
+
+
+@pytest.fixture
+def nested():
+    """A component of the framework's own kind (a wrong type is refused) whose settings nest."""
+    class Nested(Resource):
+        config_schema = Settings
+
+        def __init__(self, config):
+            pass
+
+        def setup(self, session):
+            pass
+
+        def teardown(self, session):
+            pass
+
+    Nested.__module__ = "naavik.nested"
+    return Nested
+
+
+@pytest.mark.parametrize("written", [
+    {"group": {"lr": ASK_AT_LAUNCH, "decay": 0.1}},
+    {"group": ASK_AT_LAUNCH},
+    {"group": {"lr": 1.0, "decay": 0.1}, "sizes": [1, ASK_AT_LAUNCH], "rates": {"a": ASK_AT_LAUNCH}},
+])
+def test_a_value_asked_inside_a_setting_is_no_problem(nested, written):
+    assert component_config_problems(nested, written) == ()
+
+
+@pytest.mark.parametrize("written, said", [
+    ({"group": {"lr": ASK_AT_LAUNCH, "decay": "no"}}, "group.decay must be a number; got 'no'"),
+    ({"group": {"lr": ASK_AT_LAUNCH, "decya": 0.1}}, "group has unknown keys ['decya']"),
+    ({"group": {"lr": ASK_AT_LAUNCH}}, "group is missing the keys ['decay']"),
+    ({"group": ASK_AT_LAUNCH, "sizes": [ASK_AT_LAUNCH, 0]}, "sizes[1] must be at least 1"),
+    ({"group": ASK_AT_LAUNCH, "rates": {"a": ASK_AT_LAUNCH, "b": "fast"}}, "rates.b must be a number"),
+])
+def test_what_is_wrong_beside_a_value_asked_inside_a_setting_is_said_before_the_launch(nested, written, said):
+    (problem,) = component_config_problems(nested, written)
+    assert said in problem

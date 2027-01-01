@@ -643,7 +643,7 @@ function Field({ props, path, node, bare = false, switched = false }: {
   if (!addressable(path)) {
     return (
       <Text size="xs" c="dimmed">
-        {path.join(" › ")}: a key with a dot or bracket cannot be edited here (edit the file)
+        {path.join(" › ")}: a key with a bracket cannot be edited here (edit the file)
       </Text>
     );
   }
@@ -879,7 +879,7 @@ function AdditionalFieldControls({ props, path, node, schema }: {
         <Button size="compact-xs" onClick={add} disabled={!valid}>Add</Button>
       </Group>
       {!fixed && <Text size="xs" c="dimmed">YAML reads numbers and booleans automatically; quote text.</Text>}
-      {key && !addressable(target) && <Text size="xs" c="red">Keys with dots or brackets need the YAML editor.</Text>}
+      {key && !addressable(target) && <Text size="xs" c="red">Keys with brackets need the YAML editor.</Text>}
       {key && node.entries.some((entry) => entry.key === key) && <Text size="xs" c="red">This key exists already.</Text>}
     </Stack>
   );

@@ -183,16 +183,14 @@ def parse_component_config(
 
 def _check_what_is_given(component_class: type, config: Mapping | None) -> None:
     """As `parse_component_config` of a config that leaves values to its
-    launch: its keys, and each value holding nothing asked against its
-    field's annotation. What the schema says of the values together
+    launch: its keys, and each value against its field's annotation, inside
+    a mapping or list too, all but those asked. What the schema says of the values together
     (`__post_init__`) needs them all, so waits for the launch."""
-    from naavik.session.ask_at_launch import asked_in, is_asked
+    from naavik.session.ask_at_launch import is_asked
 
     if is_asked(config):
         return
-    schema, arguments = _arguments(component_class, config)
-    _check_types(component_class, schema,
-                 {key: value for key, value in arguments.items() if next(asked_in(value), None) is None})
+    _check_types(component_class, *_arguments(component_class, config), but_asked=True)
 
 
 def _arguments(component_class: type, config: Mapping | None) -> tuple[type, dict[str, Any]]:
@@ -252,7 +250,9 @@ def _enforces_types(component_class: type) -> bool:
     return component_class.__module__.split(".", 1)[0] in ("naavik", "training_framework")
 
 
-def _check_types(component_class: type, schema: type, arguments: Mapping) -> None:
+def _check_types(component_class: type, schema: type, arguments: Mapping, *, but_asked: bool = False) -> None:
+    """Each of `arguments` against its field's annotation (`but_asked`: as
+    `annotation_problem`)."""
     enforced = _enforces_types(component_class)
     try:
         hints = typing.get_type_hints(schema, include_extras=True)
@@ -263,7 +263,7 @@ def _check_types(component_class: type, schema: type, arguments: Mapping) -> Non
         return                     # a project's: never checked before, not now
     for key, value in arguments.items():
         try:
-            problem = annotation_problem(value, hints[key], key)
+            problem = annotation_problem(value, hints[key], key, but_asked=but_asked)
         except TypeError:
             if enforced:
                 raise          # a built-in's annotation the checker must read
@@ -280,18 +280,24 @@ def _check_types(component_class: type, schema: type, arguments: Mapping) -> Non
                       FutureWarning, stacklevel=4)
 
 
-def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
+def annotation_problem(value: Any, annotation: Any, path: str, *, but_asked: bool = False) -> str | None:
     """Why `value` is not what `annotation` admits (naming `path`), or None.
     The same rules `json_schema` exports: `int` excludes `bool`, `float`
     takes an `int`, a sequence is a list or tuple, a mapping's keys are
-    strings, a TypedDict has its required keys and no others."""
-    if annotation is Any:
+    strings, a TypedDict has its required keys and no others. `but_asked`:
+    nothing is said of a value left to the launch (`ask_at_launch`), here or
+    inside `value`; the rest is checked."""
+    from naavik.session.ask_at_launch import asked_in, is_asked
+
+    if annotation is Any or (but_asked and is_asked(value)):
         return None
     origin, arguments = get_origin(annotation), get_args(annotation)
     if origin is typing.Annotated:
-        problem = annotation_problem(value, arguments[0], path)
+        problem = annotation_problem(value, arguments[0], path, but_asked=but_asked)
         if problem is not None:
             return problem
+        if but_asked and next(asked_in(value), None) is not None:
+            return None     # a rule of the whole value, which is not known yet
         for marker in arguments[1:]:
             if isinstance(marker, SchemaMarker):
                 broken = marker.problem(value)
@@ -299,7 +305,7 @@ def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
                     return f"{path} {broken}; got {value!r}"
         return None
     if origin in (Union, types.UnionType):
-        problems = [annotation_problem(value, option, path) for option in arguments]
+        problems = [annotation_problem(value, option, path, but_asked=but_asked) for option in arguments]
         if any(problem is None for problem in problems):
             return None
         # The one option of the value's kind says why it fails (`spec has
@@ -325,7 +331,7 @@ def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
     if scalar is not None:
         return None if scalar(value) else f"{path} must be {_phrase(annotation)}; got {value!r}"
     if _is_typed_dict(annotation):
-        return _typed_dict_problem(value, annotation, path)
+        return _typed_dict_problem(value, annotation, path, but_asked=but_asked)
     if isinstance(annotation, type) and is_dataclass(annotation):
         # An object the Python API passes ready-made (a `Schedule`).
         if isinstance(value, annotation):
@@ -339,7 +345,7 @@ def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
             for key, item in value.items():
                 if arguments[0] is str and not isinstance(key, str):
                     return f"{path} keys must be strings; got {key!r}"
-                problem = annotation_problem(item, arguments[1], f"{path}.{key}")
+                problem = annotation_problem(item, arguments[1], f"{path}.{key}", but_asked=but_asked)
                 if problem is not None:
                     return problem
         return None
@@ -355,7 +361,7 @@ def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
             items = [(item, arguments[0]) for item in value] if arguments else []
             # (a set from the Python API: still an array in JSON)
         for index, (item, item_annotation) in enumerate(items):
-            problem = annotation_problem(item, item_annotation, f"{path}[{index}]")
+            problem = annotation_problem(item, item_annotation, f"{path}[{index}]", but_asked=but_asked)
             if problem is not None:
                 return problem
         return None
@@ -424,7 +430,7 @@ def _is_typed_dict(annotation: Any) -> bool:
         annotation, "__required_keys__")
 
 
-def _typed_dict_problem(value: Any, annotation: type, path: str) -> str | None:
+def _typed_dict_problem(value: Any, annotation: type, path: str, *, but_asked: bool) -> str | None:
     if not isinstance(value, Mapping):
         return f"{path} must be a mapping; got {value!r}"
     hints = typing.get_type_hints(annotation, include_extras=True)
@@ -445,7 +451,7 @@ def _typed_dict_problem(value: Any, annotation: type, path: str) -> str | None:
     if absent:
         return f"{path} is missing the keys {absent}"
     for key, item in value.items():
-        problem = annotation_problem(item, hints[key], f"{path}.{key}")
+        problem = annotation_problem(item, hints[key], f"{path}.{key}", but_asked=but_asked)
         if problem is not None:
             return problem
     return None

@@ -1,7 +1,9 @@
 """Config addresses (building block B1): one value in a session config.
 
 A path is a list of keys from the session (or from a component's entry):
-mapping keys, a list position (`param_groups.0`), or an item selector that
+mapping keys (a number used as a key by its text, one with a dot as
+`layers[block.0]`), a list position (`param_groups.0`, or `param_groups[0]`),
+or an item selector that
 picks the one list item whose key has a value, `param_groups[match=head.*]`
 (list form: `["param_groups", {"match": "head.*"}]`). A selector names the
 item by what it is, so it still names it when the list is reordered; a
@@ -83,6 +85,7 @@ def setting_entry(text: str) -> dict | None:
     if ":" not in text[:head]:
         return {"path": text} if text else None
     component, _, path = text.partition(":")
+    path = path.strip()
     return {"path": path, "component": component} if component and path else None
 
 
@@ -95,8 +98,8 @@ def setting_text(address: Address) -> str:
 _PATH_FORMS = (
     "a dotted string (`optimizer.kwargs.lr`, an item of a list as "
     "`param_groups[match=head.*].kwargs.lr`) or a list of keys, with an "
-    "item as a one-key mapping (`[param_groups, {match: head.*}, kwargs, lr]`; "
-    "use the list form when a key contains a dot)"
+    "item as a one-key mapping (`[param_groups, {match: head.*}, kwargs, lr]`); "
+    "a key that contains a dot is written `layers[block.0]`, or in the list form"
 )
 
 
@@ -148,20 +151,26 @@ def _dotted_segments(raw: str) -> tuple[tuple[Segment, ...] | None, str | None]:
     position = 0
     while position <= len(raw):
         if raw.startswith("[", position):
-            if not segments or isinstance(segments[-1], ItemSelector):
-                return None, f"'{raw}': a '[' must follow a key"
             end = raw.find("]", position)
-            if end == -1:
+            inside = raw[position + 1:end] if end != -1 else ""
+            if "." in inside and "=" not in inside:         # a key with a dot, as `_key` writes it
+                segments.append(inside)
+            elif not segments or isinstance(segments[-1], ItemSelector):
+                return None, f"'{raw}': a '[' must follow a key"
+            elif end == -1:
                 return None, f"'{raw}' has a '[' with no ']'"
-            key, equals, text = raw[position + 1:end].partition("=")
-            if not equals or not key.strip():
-                return None, f"'{raw}': an item is picked as [key=value]"
-            # The text as written (`*.bias` is a pattern, not YAML); a value
-            # that is not a string is given in the list form.
-            selector, problem = _selector({key.strip(): text})
-            if selector is None:
-                return None, problem
-            segments.append(selector)
+            elif inside.isdigit():                          # a list position
+                segments.append(inside)
+            else:
+                key, equals, text = inside.partition("=")
+                if not equals or not key.strip():
+                    return None, f"'{raw}': an item is picked as [key=value]"
+                # The text as written (`*.bias` is a pattern, not YAML); a value
+                # that is not a string is given in the list form.
+                selector, problem = _selector({key.strip(): text})
+                if selector is None:
+                    return None, problem
+                segments.append(selector)
             position = end + 1
             if position == len(raw):
                 break
@@ -263,6 +272,18 @@ def _key(path: tuple[Segment, ...]) -> str:
     return key
 
 
+def _held_key(container: Mapping, segment: str) -> Any:
+    """The key of `container` the path segment `segment` names: itself, or the
+    number it is the text of (a file's `3:` is read as a number)."""
+    if segment in container:
+        return segment
+    return next((key for key in container if _is_number(key) and str(key) == segment), segment)
+
+
+def _is_number(key: Any) -> bool:
+    return isinstance(key, (int, float)) and not isinstance(key, bool)
+
+
 def read(session: Mapping, address: Address) -> Any:
     """The value at `address`, or `_MISSING`."""
     base = (
@@ -273,8 +294,8 @@ def read(session: Mapping, address: Address) -> Any:
         return _MISSING
     value: Any = base
     for segment in address.path:
-        if isinstance(value, Mapping) and isinstance(segment, str) and segment in value:
-            value = value[segment]
+        if isinstance(value, Mapping) and isinstance(segment, str) and (key := _held_key(value, segment)) in value:
+            value = value[key]
         elif isinstance(value, list):
             found = _positions(segment, value)
             if len(found) != 1:
@@ -313,12 +334,13 @@ def _with_value(base: Mapping, address: Address, value: Any) -> dict:
             if isinstance(segment, ItemSelector):
                 raise ValueError(f"{address.describe()}: {_where(address, depth)} is a mapping, "
                                  f"not a list, so it has no item {segment.describe()}")
+            key = _held_key(container, segment)
             if last:
-                container[segment] = copy.deepcopy(value)
+                container[key] = copy.deepcopy(value)
                 break
-            if container.get(segment) is None:     # absent or null: filled in
-                container[segment] = {}
-            container = container[segment]
+            if container.get(key) is None:     # absent or null: filled in
+                container[key] = {}
+            container = container[key]
         elif isinstance(container, list):
             position = _list_position(segment, container, address, depth)
             if last:
@@ -458,13 +480,14 @@ def _without_value(base: Mapping, address: Address) -> dict:
     for depth, segment in enumerate(address.path):
         last = depth == len(address.path) - 1
         if isinstance(container, dict) and isinstance(segment, str):
-            if segment not in container:
+            key = _held_key(container, segment)
+            if key not in container:
                 raise ValueError(f"{address.describe()}: {_where(address, depth)} has no "
                                  f"'{segment}' to remove")
             if last:
-                del container[segment]
+                del container[key]
                 break
-            container = container[segment]
+            container = container[key]
         elif isinstance(container, list):
             position = _list_position(segment, container, address, depth)
             if last:
@@ -499,8 +522,9 @@ def concrete_path(session: Mapping, address: Address) -> tuple[str | int, ...] |
                 return None
             return (*path, *rest)
         if isinstance(value, Mapping) and isinstance(segment, str):
-            path.append(segment)
-            value = value[segment] if segment in value else _MISSING
+            key = _held_key(value, segment)
+            path.append(key)
+            value = value[key] if key in value else _MISSING
         elif isinstance(value, list):
             found_at = _positions(segment, value)
             if len(found_at) != 1:
@@ -512,14 +536,15 @@ def concrete_path(session: Mapping, address: Address) -> tuple[str | int, ...] |
     return tuple(path)
 
 
-def address_of(session: Mapping, path: Sequence[str | int]) -> Address | None:
+def address_of(session: Mapping, path: Sequence[str | int], *, by_position: bool = False) -> Address | None:
     """The address a mission file's `overrides`/`vary` writes for the place
     `path` (keys and list positions from the session's top, as an outline
     shows it) in `session`: `{component, path}` inside a component listed in
     a group, else the top-level path, one `check_target` accepts. A list
     item is named by a key whose value is plain and unique among its items
-    (`name` first). None when the place is not in the session, or a list
-    item there has no such key (address the list whole)."""
+    (`name` first), or, with `by_position`, by its position where it has no
+    such key. None when the place is not in the session, or a list item
+    there cannot be named (address the list whole)."""
     groups = framework.COMPONENT_GROUPS
     path = tuple(path)
     component, start = None, 0
@@ -529,21 +554,19 @@ def address_of(session: Mapping, path: Sequence[str | int]) -> Address | None:
     segments: list[Segment] = []
     node: Any = session
     for index, key in enumerate(path):
-        if isinstance(key, int):
-            if not isinstance(node, list) or not 0 <= key < len(node):
+        if isinstance(node, list):
+            if not isinstance(key, int) or not 0 <= key < len(node):
                 return None
-            selector = selector_of(node, key)
-            if selector is None:
-                return None
-            node = node[key]
-            if index >= start:
-                segments.append(selector)
-            continue
-        if not isinstance(node, Mapping) or key not in node:
+            segment = selector_of(node, key) or (str(key) if by_position else None)
+        elif isinstance(node, Mapping) and key in node:
+            segment = key if isinstance(key, str) else str(key) if _is_number(key) else None
+        else:
+            return None
+        if segment is None:
             return None
         node = node[key]
         if index >= start:
-            segments.append(key)
+            segments.append(segment)
     if not segments:
         return None
     address = Address(component, tuple(segments))
@@ -552,14 +575,17 @@ def address_of(session: Mapping, path: Sequence[str | int]) -> Address | None:
 
 def selector_of(items: list, index: int) -> ItemSelector | None:
     """What picks `items[index]` in a path: a key of it whose value is plain and
-    unique among the items (`name` first); None when it has none."""
+    unique among the items (`name` first); None when it has none. A value
+    asked at launch names nothing: it is another once it is given."""
+    from naavik.session.ask_at_launch import is_asked
+
     item = items[index]
     if not isinstance(item, Mapping):
         return None
     keys = sorted(item, key=lambda key: (key != "name", str(key)))
     for key in keys:
         value = item[key]
-        if not isinstance(key, str) or isinstance(value, (Mapping, list)):
+        if not isinstance(key, str) or isinstance(value, (Mapping, list)) or is_asked(value):
             continue
         if sum(1 for other in items if isinstance(other, Mapping) and other.get(key) == value) == 1:
             return ItemSelector(key, value)

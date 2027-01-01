@@ -113,3 +113,41 @@ def test_a_place_not_in_the_session_or_an_item_without_a_naming_key_has_no_addre
     assert address.address_of(OUTLINED, ("no_such", "key")) is None
     assert address.address_of(OUTLINED, ("hooks", "checkpointer", "groups", 5)) is None
     assert address.address_of(unnamed, ("optimizer", "groups", 0, "lr")) is None
+
+
+# What naavik writes of a place is read back ----------------------------------------------------
+
+PLACES = {"model": {"layers": {"block.0": {"lr": 1}, 3: 4}, "betas": [0.9, 0.95], "steps": [{"size": 1}, {"size": 1}]}}
+
+
+@pytest.mark.parametrize("path, written", [
+    (("model", "layers", "block.0", "lr"), "model.layers[block.0].lr"),
+    (("model", "layers", 3), "model.layers.3"),
+    (("model", "betas", 1), "model.betas.1"),
+    (("model", "steps", 1, "size"), "model.steps.1.size"),
+])
+def test_an_address_is_read_back_from_its_text_and_sets_only_its_place(path, written):
+    found = address.address_of(PLACES, path, by_position=True)
+    assert found.describe() == written
+    assert parse({"path": written}) == found
+    assert address.concrete_path(PLACES, found) == path
+
+    changed = address.write(PLACES, found, "new")
+    assert address.read(changed, found) == "new"
+    assert address.write(changed, found, address.read(PLACES, found)) == PLACES      # nothing else changed or added
+
+
+def test_a_list_position_may_be_written_in_brackets_and_a_component_with_a_space_after_it():
+    assert parse({"path": "model.betas[1]"}) == parse({"path": "model.betas.1"})
+    assert parse({"path": "model.steps[1].size"}) == parse({"path": "model.steps.1.size"})
+    assert address.setting_entry("model: betas[1]") == address.setting_entry("model:betas[1]")
+
+
+def test_a_number_used_as_a_key_is_removed_by_its_text():
+    assert address.remove({"layers": {3: 1, 4: 2}}, parse({"path": "layers.3"})) == {"layers": {4: 2}}
+
+
+def test_a_value_asked_at_launch_never_names_its_list_item():
+    asking = {"model": {"steps": [{"size": "ask_at_launch", "crop": "ask_at_launch"}]}}
+    assert address.address_of(asking, ("model", "steps", 0, "size")) is None
+    assert address.address_of(asking, ("model", "steps", 0, "size"), by_position=True).describe() == "model.steps.0.size"

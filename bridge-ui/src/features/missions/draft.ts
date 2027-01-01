@@ -4,6 +4,7 @@
  * bridge's to say (preview). */
 
 import type { Model } from "../../api/models";
+import { segmentsOf } from "../configs/session";
 
 /** The mapping, as `GET /mission-files/{path}` reads it. */
 export type Mission = Record<string, unknown>;
@@ -296,9 +297,9 @@ export function withRowValue(mission: Mission, job: string, index: number, field
 }
 
 /** A row's address as the bridge's addresses are (`{component, path}`):
- * a dotted path read as its keys. */
+ * a path written as text read as its steps. */
 export function addressOfRow(row: Record<string, unknown>): MissionAddress | null {
-  const path = typeof row.path === "string" ? (row.path === "" ? [] : row.path.split(".")) : row.path;
+  const path = typeof row.path === "string" ? segmentsOf(row.path) : row.path;
   if (!Array.isArray(path) || path.length === 0) return null;
   return { component: typeof row.component === "string" ? row.component : null, path: path as MissionAddress["path"] };
 }
@@ -313,7 +314,7 @@ export function addressLabel(address: MissionAddress): string {
   let text = "";
   for (const segment of address.path) {
     if (typeof segment === "string") {
-      text += text ? `.${segment}` : segment;
+      text += segment.includes(".") ? `[${segment}]` : text ? `.${segment}` : segment;
     } else {
       text += Object.entries(segment)
         .map(([key, value]) => `[${key}=${typeof value === "string" ? value : JSON.stringify(value)}]`)

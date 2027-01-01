@@ -9094,7 +9094,8 @@ export interface components {
         /**
          * SessionAddresses
          * @description Every place of a session file a mission file can name, with its
-         *     address (a list item with no key naming it is left out).
+         *     address (what is in a list item with no key naming it is left out,
+         *     unless it is asked at launch: then by the item's position).
          */
         SessionAddresses: {
             /** Path */

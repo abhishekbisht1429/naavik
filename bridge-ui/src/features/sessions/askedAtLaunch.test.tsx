@@ -27,11 +27,16 @@ const ADDRESSES: Model<"SessionAddresses"> = { path: FILE, places: [
   place(["optimizer", "lr"], true, { type: "number", description: "The learning rate." }),
   place(["logger", "run_name"], true, null),
 ] };
+/** A file asking values in a list, and under a key with a dot. */
+const IN_LISTS: Model<"SessionAddresses"> = { path: FILE, places: [
+  { at: ["model", "betas", 1], address: { component: null, path: ["model", "betas", "1"] }, field_schema: null, asked: true },
+  { at: ["model", "layers", "block.0"], address: { component: null, path: ["model", "layers", "block.0"] }, field_schema: { type: "number" }, asked: true },
+] };
 const SUMMARY = { kind: "launch", mission: null, session_file: FILE, mission_file: null, host: "box",
   experiments: ["run/base/000"], would_do: ["start run/base/000 on box"], copies: [] };
 
 /** The launch box of `edit`, opened; and what it asked to be prepared. */
-async function open(edit: Edit) {
+async function open(edit: Edit, addresses = ADDRESSES) {
   const prepared: { edit: Edit }[] = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
@@ -45,7 +50,7 @@ async function open(edit: Edit) {
     }
     if (path === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/r" });
     if (path === "/api/v1/hosts") return json({ warnings: [], items: [{ name: "box", transport: "ssh", scheduler: "host", problem: null }] });
-    if (path === `/api/v1/session-addresses/${FILE}`) return json(ADDRESSES);
+    if (path === `/api/v1/session-addresses/${FILE}`) return json(addresses);
     return path === `/api/v1/launch-defaults/${FILE}` ? json(DEFAULTS) : json({});
   }) as typeof fetch;
   render(
@@ -64,6 +69,21 @@ async function open(edit: Edit) {
 }
 
 const edit = (...overrides: Edit["overrides"] & object): Edit => ({ base_file: FILE, sources: [], overrides, includes: [] });
+
+test("a value in a list and one under a key with a dot are asked for, and given where they are", async () => {
+  const { dialog, prepared } = await open(edit(), IN_LISTS);
+  const asked = within(await dialog.findByLabelText("Asked at launch"));
+  fireEvent.change(asked.getByLabelText(/model\.betas\.1/), { target: { value: "0.95" } });
+  fireEvent.change(asked.getByLabelText(/model\.layers\[block\.0\]/), { target: { value: "2" } });
+  const preview = dialog.getByRole<HTMLButtonElement>("button", { name: "Preview" });
+  await waitFor(() => expect(preview.disabled).toBe(false));
+  fireEvent.click(preview);
+  await dialog.findByText("start run/base/000 on box");
+  expect(prepared.at(-1)!.edit.overrides).toEqual([
+    { path: "model.betas.1", value_yaml: "0.95" },
+    { path: "model.layers[block.0]", value: { text: "2", tag: "float" } },
+  ]);
+});
 
 test("each place the file asks is asked for in the box, and nothing is previewed until each has a value", async () => {
   const { dialog, prepared } = await open(edit());

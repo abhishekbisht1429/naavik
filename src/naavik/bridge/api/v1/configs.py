@@ -272,7 +272,8 @@ class PlaceAddress(ApiModel):
 
 class SessionAddresses(ApiModel):
     """Every place of a session file a mission file can name, with its
-    address (a list item with no key naming it is left out)."""
+    address (what is in a list item with no key naming it is left out,
+    unless it is asked at launch: then by the item's position)."""
 
     path: str
     places: list[PlaceAddress]
@@ -293,10 +294,11 @@ def session_addresses(path: str, request: Request):
     places = []
 
     def walk(value: Any, at: tuple) -> None:
-        if at and (found := addresses.address_of(session, at)) is not None:
+        asked = is_asked(value)     # someone has to give it, so it is there even if only its position names it
+        if at and (found := addresses.address_of(session, at, by_position=asked)) is not None:
             places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json()),
                                        field_schema=None if isinstance(value, (dict, list)) else schema_of(at),
-                                       asked=is_asked(value)))
+                                       asked=asked))
         if isinstance(value, dict):
             for key, item in value.items():
                 walk(item, (*at, key))

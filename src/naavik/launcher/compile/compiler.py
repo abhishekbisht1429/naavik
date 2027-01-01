@@ -1838,12 +1838,13 @@ def _with_references_resolved(session: dict, resolve, name: str, taken: dict | N
 def _still_asked(session: dict) -> list[str]:
     """Each place of an experiment's session still asked at launch
     (`naavik.session.ask_at_launch`), as a mission file addresses it
-    (`optimizer:optimizer.kwargs.lr`; its plain path where it has no address)."""
+    (`optimizer:optimizer.kwargs.lr`; its plain path where it has no address),
+    and as `--override` takes it."""
     from naavik.session.ask_at_launch import asked_in, place_text
 
     places = []
     for at in asked_in(session):
-        address = addresses.address_of(session, at)
+        address = addresses.address_of(session, at, by_position=True)
         places.append(place_text(at) if address is None else address.describe())
     return places
 

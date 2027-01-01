@@ -7,13 +7,16 @@ import {
   choicesOf,
   type ConfigNode,
   componentAt,
+  isWithin,
   leaves,
   marksOf,
   nodeAt,
   type Schema,
   scalarOf,
   schemaAt,
+  segmentsOf,
   sessionYaml,
+  stillAsked,
   tagOf,
   withOverride,
   withoutOverride,
@@ -47,12 +50,33 @@ test("a node is found by its path, mapping keys and list positions", () => {
   expect(leaves(SESSION).map((leaf) => leaf.path)).toEqual([["session_config", "max_iterations"], ["optimizer", "lr"], ["optimizer", "groups", 0]]);
 });
 
-test("a path is an override's dotted address unless a key holds a dot or bracket", () => {
+test("a path is an override's dotted address unless a key holds a bracket", () => {
   expect(addressOf(["optimizer", "param_groups", 0, "lr"])).toBe("optimizer.param_groups.0.lr");
   expect(addressable(["optimizer", "lr"])).toBe(true);
-  expect(addressable(["a.b"])).toBe(false);
+  expect(addressable(["a.b"])).toBe(true);
+  expect(addressOf(["layers", "block.0", "lr"])).toBe("layers[block.0].lr");
   expect(addressable(["a[0]"])).toBe(false);
   expect(addressable([""])).toBe(false);
+});
+
+test("a path as text is read as its steps, as the bridge reads it", () => {
+  expect(segmentsOf("optimizer.param_groups.0.lr")).toEqual(["optimizer", "param_groups", "0", "lr"]);
+  expect(segmentsOf("layers[block.0].betas[1]")).toEqual(["layers", "block.0", "betas", "1"]);
+  expect(segmentsOf("param_groups[match=head.*].lr")).toEqual(["param_groups", { match: "head.*" }, "lr"]);
+  expect(isWithin("layers[block.0].lr", "layers")).toBe(true);
+  expect(isWithin("layers[block.0].lr", "layers.block")).toBe(false);
+  expect(isWithin("layers2.lr", "layers")).toBe(false);
+});
+
+test("what an edit still leaves to the launch: what it neither gives nor asks anew is as the file has it", () => {
+  const file = ["model.kwargs.lr", "model.kwargs.wd", "model.layers[block.0]"];
+  expect(stillAsked(file, [])).toEqual(file);
+  expect(stillAsked(file, [{ path: "model.kwargs.lr", value: { text: "1", tag: "int" } }])).toEqual(file.slice(1));
+  // The whole mapping written: what it asks is asked, the rest of it given.
+  expect(stillAsked(file, [{ path: "model.kwargs", value_yaml: "{lr: 1, groups: [{wd: ask_at_launch}]}" }]))
+    .toEqual(["model.layers[block.0]", "model.kwargs.groups.0.wd"]);
+  expect(stillAsked(file, [{ path: "model", remove: true }, { path: "seed", value: { text: "ask_at_launch", tag: "str" } }]))
+    .toEqual(["seed"]);
 });
 
 test("a subtree is marked changed, from an include, or with its problems", () => {

@@ -48,9 +48,11 @@ export function leaves(node: ConfigNode, path: Path = []): { path: Path; scalar:
   return node.items.flatMap((item, index) => leaves(item, [...path, index]));
 }
 
-/** A key an override's dotted path can name: no dot, bracket or empty key. */
+/** A place an override's path can name: no empty key, none with a bracket, none with both a dot and a `=`
+ * (`[a.b=c]` picks a list's item). */
 export function addressable(path: Path): boolean {
-  return path.every((segment) => typeof segment === "number" || (segment !== "" && !/[.[\]]/.test(segment)));
+  return path.every((segment) => typeof segment === "number"
+    || (segment !== "" && !/[[\]]/.test(segment) && !(segment.includes(".") && segment.includes("="))));
 }
 
 /** A session's effective config contains its settings, even when their value needs fixing. */
@@ -59,9 +61,32 @@ export function hasSessionConfig(config: ConfigNode): boolean {
 }
 
 /** The override's path for `path` (`optimizer.kwargs.lr`, a list position
- * as `param_groups.0`). */
-export function addressOf(path: Path): string {
-  return path.join(".");
+ * as `param_groups.0`, a key with a dot as `layers[block.0]`); `inside` the
+ * path of the place it starts from. */
+export function addressOf(path: Path, inside = ""): string {
+  return path.reduce<string>((text, segment) => {
+    const key = String(segment);
+    return key.includes(".") ? `${text}[${key}]` : text ? `${text}.${key}` : key;
+  }, inside);
+}
+
+/** One step of an override's path: a key or list position, or the list item whose key has a value. */
+export type Segment = string | Record<string, string>;
+
+/** The steps of an override's path as text, as the bridge reads it: `a.b`, `a[b.c]` (a key with a dot),
+ * `a[0]` (a list position), `a[name=x]` (a list's item). */
+export function segmentsOf(address: string): Segment[] {
+  return [...address.matchAll(/\[([^\]]*)\]|[^.[\]]+/g)].map(([text, inside]) => {
+    if (inside === undefined) return text;
+    const equals = inside.indexOf("=");
+    return equals < 0 ? inside : { [inside.slice(0, equals).trim()]: inside.slice(equals + 1) };
+  });
+}
+
+/** Whether the override path `inner` is `outer`, or a place inside it. */
+export function isWithin(inner: string, outer: string): boolean {
+  const [inside, around] = [segmentsOf(inner), segmentsOf(outer)];
+  return around.length <= inside.length && around.every((segment, index) => JSON.stringify(segment) === JSON.stringify(inside[index]));
 }
 
 export function startsWith(path: Path, prefix: Path): boolean {
@@ -104,7 +129,7 @@ export function changeText(override: Override): string {
  * path, a new path last (an override is applied in order). Those inside
  * its path go: what it writes there is the whole of it. */
 export function withOverride(overrides: Override[], override: Override): Override[] {
-  const kept = overrides.filter((item) => !item.path.startsWith(`${override.path}.`));
+  const kept = overrides.filter((item) => item.path === override.path || !isWithin(item.path, override.path));
   const index = kept.findIndex((item) => item.path === override.path);
   if (index < 0) return [...kept, override];
   return kept.map((item, at) => (at === index ? override : item));
@@ -115,12 +140,31 @@ export function withOverride(overrides: Override[], override: Override): Overrid
  * for changes inside a collection about to be written whole, which the bridge may not have drawn yet. */
 export function withOverrides(session: ConfigNode, overrides: Override[]): ConfigNode {
   return overrides.reduce((at, override) => {
-    const path = override.path.split(".");
-    const value: ConfigNode | null = override.remove ? null
-      : override.value ? { kind: "scalar", ...override.value, origin: null }
-      : nodeOf(parse(override.value_yaml ?? "null"));
-    return setAt(at, path, value);
+    const path = segmentsOf(override.path).filter((segment) => typeof segment === "string");
+    return setAt(at, path, override.remove ? null : writtenBy(override));
   }, session);
+}
+
+/** What `override` writes at its path. */
+function writtenBy(override: Override): ConfigNode {
+  return override.value ? { kind: "scalar", ...override.value, origin: null } : nodeOf(parse(override.value_yaml ?? "null"));
+}
+
+/** The places still left to the launch, as override paths, once `overrides` are applied, in order, to a session
+ * whose file leaves `written` to it: a value set there or around it gives it, and one that asks leaves it asked. */
+export function stillAsked(written: string[], overrides: Override[]): string[] {
+  return overrides.reduce((left, override) => {
+    const kept = left.filter((place) => !isWithin(place, override.path));
+    if (override.remove) return kept;
+    let node: ConfigNode;
+    try {
+      node = writtenBy(override);
+    } catch {
+      return kept;      // not YAML: the preview says so
+    }
+    return [...kept, ...leaves(node).filter(({ scalar }) => isAsked(scalar.text, scalar.tag))
+      .map(({ path }) => addressOf(path, override.path))];
+  }, written);
 }
 
 function setAt(node: ConfigNode | undefined, path: string[], value: ConfigNode | null): ConfigNode {
@@ -152,7 +196,7 @@ export function plainOf(node: ConfigNode): unknown {
 
 /** The edit's overrides with `path` back to what the base has: its own, and those inside it, gone. */
 export function withoutOverride(overrides: Override[], path: string): Override[] {
-  return overrides.filter((item) => item.path !== path && !item.path.startsWith(`${path}.`));
+  return overrides.filter((item) => !isWithin(item.path, path));
 }
 
 // -- schemas -----------------------------------------------------------------------------
