@@ -264,6 +264,23 @@ jobs:
 - Each experiment is: the base config, then the recipe's `overrides`, then
   one combination of its `vary` values (the last entry varies fastest). The
   example gives four experiments, `probes/frozen-backbone/000` to `003`.
+- To run only some of the combinations, give the recipe `selection_rules`.
+  A rule names settings of `vary` (`component:path`, as `--override` writes
+  them) and the value each has:
+
+  ```yaml
+  vary:
+    - {component: optimizer, path: optimizer.kwargs.lr, values: [0.001, 0.0001]}
+    - {path: session_config.rng_seed, values: [41, 42]}
+  selection_rules:
+    skip_combinations_with:      # all but this one: three experiments
+      - {optimizer:optimizer.kwargs.lr: 0.001, session_config.rng_seed: 42}
+  ```
+
+  `select_only_with` does the reverse: only what matches one of its rules
+  runs. With both, a combination must be selected and not skipped. A rule
+  that names a setting or value `vary` does not have is refused before
+  launch ([every rule](../reference/mission-files.md#selection_rules)).
 - A recipe may have its own session config, for a change of structure
   (other components or wiring) rather than of values:
   `{name: attnpool, config_file: configs/model/vit-attnpool.yaml, vary: [...]}`.
@@ -332,6 +349,14 @@ Then, as forms:
   the mission file needs it (`{component, path}` inside a component listed
   in a group); a value is typed as JSON (`2`, `0.1`, `[1, 2]`), a plain word
   as a string (`relu`), and a vary row's values separated by commas.
+  Below the vary rows, **All 9 combinations run** opens a list of them, a
+  tick box each. Untick what should not run (a rule of that one combination
+  is added to the recipe's `selection_rules`; ticking it again takes the rule
+  out), or press **Choose only some** to start from none and tick what
+  should. **Run all** removes every rule. A rule of more than one
+  combination, written by hand in the file, is never changed here: what it
+  drops says so, and × beside it removes it. When a vary row changes and a
+  rule no longer fits it, the rule stays and says what is wrong;
 - under **Advanced**, what the project file would otherwise say, each left
   blank to take the project file's value (else naavik's default): the project
   file itself; **Code to run** (`code_to_run`), asked as a launch asks it --
@@ -761,7 +786,8 @@ with their results). The box also has the **Overrides** and **Vary** rows
 of a mission file's recipe, of the session file's places: an override is
 set in every experiment of this launch, and a vary row makes an experiment
 per combination of its values, of each checkpoint analysed (two seeds on
-three checkpoints: six experiments). A place the session file leaves to its
+three checkpoints: six experiments), or of those you leave ticked in the
+list under the rows, as in the mission builder. A place the session file leaves to its
 launch (`ask_at_launch`) is given by either. The box suggests the host the training launch ran on
 (where its checkpoints are) unless you remembered another, and, where
 neither you nor the project says its GPUs, gives each experiment the GPUs

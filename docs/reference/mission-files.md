@@ -234,16 +234,56 @@ them; a mission file that leaves them out runs on builtin hosts only.
 | `config_files` | no | Two or more session configs, distinct: one more axis, each file with every `vary` combination. Every override and `vary` address is checked against each file (a problem ends with `(in <file>)`). Each experiment records its own file, and `status` shows it (`config=<file>`). Not with `config_file`. |
 | `overrides` | no | List of `{component?, path, value}`: values set for every experiment of the recipe. `{component?, path, remove: true}` removes the key (or a list item) instead, and `{component, remove: true}` the component's whole entry; removing what is not there is an error. `vary` cannot remove. |
 | `vary` | no | List of `{component?, path, values}`: one experiment per combination of the values; the last entry varies fastest. Without it the recipe is one experiment. |
+| `selection_rules` | no | Which combinations of the `vary` values run ([below](#selection_rules)). Without it, every one. |
 | `from_mission` | no | Take the recipe's experiments from another launch's checkpoints: one experiment per chosen checkpoint (below). Its session must be an analysis session. |
 
 Each experiment's config is: its session config (with its includes merged;
 with `config_files`, one of them), then the recipe's `overrides`, then its
-checkpoint (with `from_mission`), then its combination of `vary` values.
+checkpoint (with `from_mission`), then its combination of `vary` values
+(of those its `selection_rules` select).
 The axes, slowest first: the checkpoint, the config file, then `vary` (its
 last entry fastest). A `${...}` interpolation brought in
 by an override or a varied value is refused, as in the session config
 itself. A [named path of the host](../guide/04-configuration.md#named-paths-of-the-host-pathname)
 (`${path:NAME}`) is filled last, by the host's `paths`.
+
+#### selection_rules
+
+Runs a chosen subset of a recipe's `vary` combinations.
+
+```yaml
+vary:                                        # 3 x 3 = 9 combinations
+  - {component: optimizer, path: optimizer.kwargs.lr, values: [0.0001, 0.001, 0.01]}
+  - {component: data_manager, path: batch_size, values: [256, 512, 1024]}
+selection_rules:
+  select_only_with:                          # keep what matches at least one rule: 5
+    - {optimizer:optimizer.kwargs.lr: 0.001}
+    - {data_manager:batch_size: 512}
+  skip_combinations_with:                    # then drop what matches any rule: 4 run
+    - {optimizer:optimizer.kwargs.lr: 0.01, data_manager:batch_size: 512}
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `select_only_with` | one of the two | Only the combinations that match at least one of these rules are kept. |
+| `skip_combinations_with` | one of the two | Of those (of all, without `select_only_with`), the ones that match any of these rules are dropped. |
+
+- **A rule** maps settings of `vary` to one value each, and matches a
+  combination that has every one of them; a setting it leaves out may have
+  any value. For "either of two values", write two rules.
+- **A setting** is written as `--override` writes it: `component:path`, or
+  `path` for a row without a component. Quote one with an item of a list
+  (`"optimizer:param_groups[match=head.*].lr": 0.1`).
+- **Values match by type too:** `1` is not `1.0`, `"1"` or `true`. Write the
+  value as its `vary` row has it.
+- **Numbering:** the experiments that run are `000`, `001`, ... with no
+  gaps, in the order the combinations have without rules.
+- With `config_files` or `from_mission`, the same combinations run for every
+  file and every checkpoint; a rule cannot name a file or a checkpoint.
+- **Refused,** naming the rule: a setting `vary` does not have, a value not
+  in its row (the message lists those it has), an empty rule or list, a rule
+  to skip that drops nothing `select_only_with` keeps, and rules that leave
+  no combination.
 
 #### from_mission
 

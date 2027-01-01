@@ -95,7 +95,8 @@ session.
 **Recipe** and **job.** A mission file groups experiments into **jobs**:
 experiments that need the same allocation (GPUs, time) and run as one
 scheduler job. A job's **recipes** say which experiments to make: values to
-set (`overrides`), values to sweep (`vary`: one experiment per combination),
+set (`overrides`), values to sweep (`vary`: one experiment per combination, or per chosen one
+with `selection_rules`),
 other session files (`config_file`, `config_files`), or another launch's
 checkpoints to analyse (`from_mission`, which names the launch by its ID).
 
