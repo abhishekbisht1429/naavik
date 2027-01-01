@@ -29,7 +29,8 @@ const MISSION = {
     },
   },
 };
-const FILE: Model<"MissionFileView"> = { path: PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v-now", generated_from: null };
+const FILE: Model<"MissionFileView"> = { path: PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v-now", generated_from: null,
+  recipe_experiments: { train: [{ combinations: 2, combinations_run: 2, experiments: 2 }, { combinations: 1, combinations_run: 1, experiments: null }] } };
 const CAMPAIGNS = [{ name: "vit", folder: "campaigns/vit", description: "", missions: [PATH], sessions: [] }];
 
 function launch(id: string, created: string, version: string | null, overrides: Partial<Model<"Mission">> = {}): Model<"Mission"> {
@@ -542,7 +543,7 @@ test("the missions list has the regular and generated mission files, each with i
 const SESSION_FILE = "campaigns/vit/sessions/small.yaml";
 const GENERATED: Model<"MissionFileView"> = {
   path: SESSION_FILE, sha256: "g", text: "name: small\njobs: {}\n", mission: { name: "small", jobs: {} }, version: "v-session",
-  generated_from: SESSION_FILE,
+  generated_from: SESSION_FILE, recipe_experiments: {},
 };
 
 /** A generated mission file's page: its file `GENERATED`, launched as `launches`; `more` answers the rest. */
@@ -634,7 +635,8 @@ test("a job's recipes are a tree: each varied setting with its values, the combi
     vary: [{ component: "data_manager", path: "batch_size", values: [256, 512] },
       { component: "optimizer", path: "optimizer.kwargs.lr", values: [0.005, 0.001, 0.0001] }],
   }] } } };
-  renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES, undefined, { ...FILE, mission: sweep }));
+  renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES, undefined, { ...FILE, mission: sweep,
+    recipe_experiments: { job_0: [{ combinations: 6, combinations_run: 6, experiments: 6 }] } }));
 
   const job = within(await screen.findByLabelText("Job job_0"));
   expect(job.getByLabelText("Experiments of job_0").textContent).toBe("· 1 recipe · 6 experiments");
@@ -647,6 +649,27 @@ test("a job's recipes are a tree: each varied setting with its values, the combi
   const changes = within(recipe.getByLabelText("Changes"));
   expect(changes.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     "data_manager: num_workers=8", "session_config.noteremoved"]);
+});
+
+test("a recipe that runs some of its combinations says how many, and by which rules", async () => {
+  const sweep = { ...MISSION, after: [], jobs: { job_0: { recipes: [{
+    name: "tiny", config_files: ["a.yaml", "b.yaml"],
+    vary: [{ component: "data_manager", path: "batch_size", values: [256, 512] },
+      { component: "optimizer", path: "optimizer.kwargs.lr", values: [0.005, 0.001, 0.0001] }],
+    selection_rules: { select_only_with: [{ "data_manager:batch_size": 256 }],
+      skip_combinations_with: [{ "data_manager:batch_size": 256, "optimizer:optimizer.kwargs.lr": 0.005 }] },
+  }] } } };
+  renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES, undefined, { ...FILE, mission: sweep,
+    recipe_experiments: { job_0: [{ combinations: 6, combinations_run: 2, experiments: 4 }] } }));
+
+  const job = within(await screen.findByLabelText("Job job_0"));
+  expect(job.getByLabelText("Experiments of job_0").textContent).toBe("· 1 recipe · 4 experiments");
+  expect(screen.getByLabelText("Experiments in all").textContent).toBe("4 experiments in 1 job.");
+  const recipe = within(within(job.getByLabelText("Recipes of job_0")).getByLabelText("Recipe tiny"));
+  expect(recipe.getByText("2 × 3 = 6 combinations, 2 of them run")).toBeTruthy();
+  expect(within(recipe.getByLabelText("Chooses")).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "only withdata_manager: batch_size = 256",
+    "not withdata_manager: batch_size = 256 and optimizer: optimizer.kwargs.lr = 0.005"]);
 });
 
 test("each launch in a mission's list is numbered as the overview numbers it, oldest first, and links to it lit there", async () => {

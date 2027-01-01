@@ -1,18 +1,13 @@
 import { expect, test } from "vitest";
 
-import { experimentCount, resourcesText, totalExperiments } from "./describe";
+import { resourcesText, totalExperiments } from "./describe";
 
-test("a recipe makes one experiment per session file and combination of its vary values", () => {
-  expect(experimentCount({ name: "as-is" })).toBe(1);
-  expect(experimentCount({ vary: [{ path: "a", values: [1, 2, 3] }, { path: "b", values: [true, false] }] })).toBe(6);
-  expect(experimentCount({ config_files: ["x.yaml", "y.yaml"], vary: [{ path: "a", values: [1, 2] }] })).toBe(4);
-});
-
-test("a recipe analysing checkpoints has no count until it is compiled, nor have its jobs", () => {
-  const analysis = { from_mission: { id: "train-1" } };
-  expect(experimentCount(analysis)).toBeNull();
-  expect(totalExperiments([{ recipes: [{ name: "a" }, { vary: [{ path: "a", values: [1, 2] }] }] }])).toBe(3);
-  expect(totalExperiments([{ recipes: [{ name: "a" }] }, { recipes: [analysis] }])).toBeNull();
+test("recipes make the experiments of each, and no count is known once one analyses checkpoints", () => {
+  const sweep = { combinations: 9, combinations_run: 5, experiments: 10 };
+  const analysis = { combinations: 1, combinations_run: 1, experiments: null };
+  expect(totalExperiments([sweep, { ...sweep, experiments: 1 }])).toBe(11);
+  expect(totalExperiments([])).toBe(0);
+  expect(totalExperiments([sweep, analysis])).toBeNull();
 });
 
 test("a job's resources are said per experiment, and none when it sets none", () => {

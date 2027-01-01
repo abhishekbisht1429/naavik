@@ -18,7 +18,8 @@ afterEach(cleanup);
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 const PATH = "campaigns/vit/missions/sweep.yaml";
 const MISSION = { name: "sweep", base: { config_file: "configs/train.yaml" }, jobs: { train: { recipes: [{ name: "lr" }] } } };
-const FILE: Model<"MissionFileView"> = { path: PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v2", generated_from: null };
+const FILE: Model<"MissionFileView"> = { path: PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v2", generated_from: null,
+  recipe_experiments: { train: [{ combinations: 1, combinations_run: 1, experiments: 1 }] } };
 
 function launch(id: string, created: string): Model<"Mission"> {
   return {
@@ -500,7 +501,8 @@ const PROBE_MISSION = { name: "probes", base: { config_file: "configs/probe.yaml
 /** The analysis mission `probes.yaml`'s page: its overview as `overview` answers, what it recorded as `recorded`. */
 function renderProbes(overview: (url: URL) => Model<"MissionOverviewView"> = () => analysisMissionAnswer(),
   recorded: (url: URL) => Model<"RecordedView"> = () => ({ warnings: [], quantities: [] })) {
-  const file: Model<"MissionFileView"> = { path: PROBES_FILE, sha256: "p", text: "name: probes\n", mission: PROBE_MISSION, version: "v1", generated_from: null };
+  const file: Model<"MissionFileView"> = { path: PROBES_FILE, sha256: "p", text: "name: probes\n", mission: PROBE_MISSION, version: "v1", generated_from: null,
+    recipe_experiments: { eval: [{ combinations: 1, combinations_run: 1, experiments: 1 }] } };
   const bridge = fakeBridge((url) => {
     if (url.pathname === "/api/v1/meta") return json(META);
     if (url.pathname === `/api/v1/mission-files/${PROBES_FILE}`) return json(file);

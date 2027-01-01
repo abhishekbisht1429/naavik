@@ -19,7 +19,8 @@ import { Loading } from "../../ui/Loading";
 import { ChooseCheckpoint } from "../checkpoints/CheckpointPicker";
 import { isCheckpointField } from "../checkpoints/references";
 import { isAsked, type Schema, tagOf } from "../configs/session";
-import { addressKey, addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, unanswered } from "../missions/draft";
+import { addressKey, addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, selectionRulesOf, unanswered } from "../missions/draft";
+import { Combinations } from "../missions/Combinations";
 import { OptionalRows, type PlaceKinds } from "../missions/RecipeRows";
 import { OperationPanel } from "../operations/OperationPanel";
 import { PreparedConfirm, PreparedPlan, usePrepared } from "../operations/prepared";
@@ -27,9 +28,9 @@ import { keepChoices, type KeptLaunchChoices, type LaunchChoices, NO_CHOICES, re
 
 type Edit = OperationRequest<"launch">["edit"];
 /** What a launch of the box runs: the edit, and whatever else of the launch's request says what its experiments
- * are (its overrides, the values it varies, what it analyses). One description, sent as it is both to the check
+ * are (its overrides, the values it varies and which combinations of them run, what it analyses). One description, sent as it is both to the check
  * made before (`/session-edits/launch-check`) and to the launch itself: what is checked is what is launched. */
-type Launched = Pick<OperationRequest<"launch">, "edit" | "analysed" | "overrides" | "vary">;
+type Launched = Pick<OperationRequest<"launch">, "edit" | "analysed" | "overrides" | "vary" | "selection_rules">;
 /** What a launch of an analysis session analyses: checkpoints of a launch. */
 export type Analysed = NonNullable<OperationRequest<"launch">["analysed"]>;
 
@@ -250,6 +251,7 @@ function AnalysisRows({ session, rows, onRows }: { session: string; rows: Missio
         <OptionalRows key={field} job={ROWS_JOB} index={0} field={field} rows={rowsOf(recipeOf(rows), field)} places={places} kinds={kinds}
           problems={[]} change={onRows} plain />
       ))}
+      <Combinations job={ROWS_JOB} index={0} recipe={recipeOf(rows)} change={onRows} plain />
     </Stack>
   );
 }
@@ -327,9 +329,10 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
   const asked = useAsked(edit, analysis !== undefined, rows);
   const [values, setValues] = useState<Record<string, string>>({});
   const launched = useMemo<Launched>(() => {
-    const [overrides, vary] = [said(rows, "overrides"), said(rows, "vary")];
+    const [overrides, vary, rules] = [said(rows, "overrides"), said(rows, "vary"), selectionRulesOf(recipeOf(rows))];
     return { edit: answered(edit, asked, values), ...(analysis ? { analysed: analysis.analysed } : {}),
-      ...(overrides.length ? { overrides } : {}), ...(vary.length ? { vary } : {}) };
+      ...(overrides.length ? { overrides } : {}), ...(vary.length ? { vary } : {}),
+      ...(rules ? { selection_rules: rules } : {}) };
   }, [edit, asked, values, analysis, rows]);
   const missing = asked.filter(({ path }) => (values[path] ?? "").trim() === "").map(({ path }) => path);
   const close = <Button variant="default" onClick={onClose}>Close</Button>;

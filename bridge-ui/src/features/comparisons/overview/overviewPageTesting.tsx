@@ -17,7 +17,8 @@ import { FIRST, overviewAnswer, SECOND, VERDICT } from "./overviewTesting";
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 export const MISSION_PATH = "campaigns/vit/missions/sweep.yaml";
 const MISSION = { name: "sweep", base: { config_file: "configs/train.yaml" }, jobs: { train: { recipes: [{ name: "lr" }] } } };
-const FILE: Model<"MissionFileView"> = { path: MISSION_PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v2", generated_from: null };
+const FILE: Model<"MissionFileView"> = { path: MISSION_PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v2", generated_from: null,
+  recipe_experiments: { train: [{ combinations: 1, combinations_run: 1, experiments: 1 }] } };
 
 /** A launch of the mission file, as `/missions` lists it. */
 export function launchOf(id: string, created: string): Model<"Mission"> {

@@ -1730,6 +1730,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vary-combinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vary Combinations
+         * @description Every combination of the values a recipe varies, whether an experiment
+         *     runs it and the rules that decide it (`selection_rules`), by the function
+         *     a launch makes its experiments with. Read from the recipe alone: nothing
+         *     is compiled and no host is asked, so it answers while rules are edited.
+         */
+        post: operations["vary_combinations_api_v1_vary_combinations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-files/new": {
         parameters: {
             query?: never;
@@ -4551,6 +4574,18 @@ export interface components {
             seed: boolean;
         };
         /**
+         * CombinationView
+         * @description One combination (`selection_rules.Combination`).
+         */
+        CombinationView: {
+            /** Values */
+            values: unknown[];
+            /** Runs */
+            runs: boolean;
+            /** Rules */
+            rules: components["schemas"]["RuleAtView"][];
+        };
+        /**
          * CombineChoiceChange
          * @description A choice set (`present`), or removed: what the session file says stands again (`combine` is then not read).
          */
@@ -6308,6 +6343,10 @@ export interface components {
             vary?: {
                 [key: string]: unknown;
             }[];
+            /** Selection Rules */
+            selection_rules?: {
+                [key: string]: unknown;
+            } | null;
             /** Mission File */
             mission_file?: string | null;
             /**
@@ -6512,7 +6551,8 @@ export interface components {
          *     `vary`: more of an edit's launch, as a mission file's recipe holds them
          *     (`{component?, path, value}`, after the edit's own; `{component?, path,
          *     values}`: an experiment per combination of the values, of each
-         *     checkpoint analysed), checked as a recipe's are.
+         *     checkpoint analysed), checked as a recipe's are; `selection_rules`:
+         *     which of those combinations run (a recipe's; None: every one).
          */
         LaunchRequest: {
             edit?: components["schemas"]["Edit"] | null;
@@ -6531,6 +6571,10 @@ export interface components {
             vary?: {
                 [key: string]: unknown;
             }[];
+            /** Selection Rules */
+            selection_rules?: {
+                [key: string]: unknown;
+            } | null;
             /** Mission File */
             mission_file?: string | null;
             /**
@@ -7010,6 +7054,13 @@ export interface components {
             version: string | null;
             /** Generated From */
             generated_from: string | null;
+            /**
+             * Recipe Experiments
+             * @default {}
+             */
+            recipe_experiments: {
+                [key: string]: components["schemas"]["RecipeExperimentsView"][];
+            };
         };
         /**
          * MissionGpuHoursView
@@ -8446,6 +8497,18 @@ export interface components {
             ][];
         };
         /**
+         * RecipeExperimentsView
+         * @description How many experiments a recipe makes (`actions.missions.RecipeExperiments`).
+         */
+        RecipeExperimentsView: {
+            /** Combinations */
+            combinations: number;
+            /** Combinations Run */
+            combinations_run: number;
+            /** Experiments */
+            experiments: number | null;
+        };
+        /**
          * RecordFactView
          * @description One thing the runs' records say (`comparison.records.RecordFact`): of each experiment, in their order.
          */
@@ -8781,6 +8844,16 @@ export interface components {
             description: string | null;
             /** Deprecated */
             deprecated: string | null;
+        };
+        /** RuleAtView */
+        RuleAtView: {
+            /**
+             * List
+             * @enum {string}
+             */
+            list: "select_only_with" | "skip_combinations_with";
+            /** Index */
+            index: number;
         };
         /**
          * RunCheckpoint
@@ -10349,6 +10422,37 @@ export interface components {
             };
             /** Value */
             value: unknown;
+        };
+        /**
+         * VaryCombinationsView
+         * @description A recipe's combinations as its rules decide them (`selection_rules.VaryCombinations`).
+         */
+        VaryCombinationsView: {
+            /** Settings */
+            settings: string[];
+            /** Total */
+            total: number;
+            /** Running */
+            running: number;
+            /** Combinations */
+            combinations: components["schemas"]["CombinationView"][];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+        };
+        /**
+         * VaryingRecipe
+         * @description What a recipe varies and which combinations it selects, as a mission
+         *     file holds them (`selection_rules` None: every one).
+         */
+        VaryingRecipe: {
+            /** Vary */
+            vary: {
+                [key: string]: unknown;
+            }[];
+            /** Selection Rules */
+            selection_rules?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * VerdictView
@@ -13252,6 +13356,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Preview"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vary_combinations_api_v1_vary_combinations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VaryingRecipe"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaryCombinationsView"];
                 };
             };
             /** @description an error, in the one shape */

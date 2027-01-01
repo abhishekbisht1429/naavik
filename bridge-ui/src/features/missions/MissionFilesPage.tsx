@@ -59,6 +59,7 @@ import {
 } from "./draft";
 import { launchPage, sessionPage } from "../home/pages";
 import { type Change, OptionalRows, type PlaceKinds, Problems } from "./RecipeRows";
+import { Combinations } from "./Combinations";
 import { SessionLink } from "./JobTree";
 
 /** How long typing settles before the draft is previewed again. */
@@ -172,6 +173,7 @@ function JobForm({ name, mission, slurm, places, kinds, problems, change }: {
               <AskedPlaces job={name} index={index} recipe={recipe} asked={kinds.asked} change={change} />
               <OptionalRows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} kinds={kinds} problems={problems} change={change} />
               <OptionalRows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} kinds={kinds} problems={problems} change={change} />
+              <Combinations job={name} index={index} recipe={recipe} change={change} />
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index])} />
             </Stack>
           </Paper>

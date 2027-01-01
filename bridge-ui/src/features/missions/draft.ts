@@ -145,6 +145,110 @@ export function withRowFor(mission: Mission, job: string, index: number, field: 
   return withRowAddress(withRowAdded(mission, job, index, field), job, index, field, rowsOf(recipe, field).length, address);
 }
 
+// -- which combinations of the vary rows run (`selection_rules`) --------------------------
+
+/** A rule of `selection_rules`: a setting as a rule writes it (`component:path`) -> the value it has. */
+export type SelectionRule = Record<string, unknown>;
+/** The two lists of `selection_rules`: what runs matches one of the first (when given), and none of the second. */
+export type RuleList = "select_only_with" | "skip_combinations_with";
+export const RULE_LISTS = ["select_only_with", "skip_combinations_with"] as const;
+
+/** A recipe's `selection_rules` as written; null: it has none, so every combination runs. */
+export function selectionRulesOf(recipe: Recipe): Record<string, unknown> | null {
+  return isRecord(recipe.selection_rules) ? recipe.selection_rules : null;
+}
+
+/** The rules of one list, each as written (one that is no mapping too: the bridge says what is wrong with it);
+ * null: the recipe does not give it. */
+export function rulesOf(recipe: Recipe, list: RuleList): SelectionRule[] | null {
+  const rules = selectionRulesOf(recipe)?.[list];
+  return Array.isArray(rules) ? (rules as SelectionRule[]) : null;
+}
+
+/** Whether the recipe's rules are lists a tick can be added to: none, or as a mission file holds them. */
+export function rulesCanChange(recipe: Recipe): boolean {
+  const rules = recipe.selection_rules;
+  return rules === undefined || (isRecord(rules)
+    && RULE_LISTS.every((list) => !(list in rules) || Array.isArray(rules[list])));
+}
+
+/** Whether two rules say the same, in whatever order. */
+export function sameRule(one: SelectionRule, other: SelectionRule): boolean {
+  if (!isRecord(one) || !isRecord(other)) return JSON.stringify(one) === JSON.stringify(other);
+  const keys = Object.keys(one);
+  return keys.length === Object.keys(other).length
+    && keys.every((key) => key in other && JSON.stringify(one[key]) === JSON.stringify(other[key]));
+}
+
+/** Whether `rule` is of one combination alone: it names every setting varied (`settings`), as a tick writes it. */
+export function ofOneCombination(rule: SelectionRule, settings: string[]): boolean {
+  return isRecord(rule) && Object.keys(rule).length === settings.length && settings.every((setting) => setting in rule);
+}
+
+/** The recipe with its lists of rules changed: `null` leaves a list out; `selection_rules` too once both are. */
+function withRules(mission: Mission, job: string, index: number,
+  change: (rules: Record<RuleList, SelectionRule[] | null>) => Record<RuleList, SelectionRule[] | null>): Mission {
+  const recipe = recipesOf(jobsOf(mission).find(([name]) => name === job)?.[1] ?? {})[index] ?? {};
+  const changed = change({
+    select_only_with: rulesOf(recipe, "select_only_with"), skip_combinations_with: rulesOf(recipe, "skip_combinations_with"),
+  });
+  const { select_only_with: _only, skip_combinations_with: _skip, ...others } = selectionRulesOf(recipe) ?? {};
+  const rules = {
+    ...others,
+    ...(changed.select_only_with ? { select_only_with: changed.select_only_with } : {}),
+    // A list of nothing to skip says nothing; one of nothing to select says that nothing is chosen yet.
+    ...(changed.skip_combinations_with?.length ? { skip_combinations_with: changed.skip_combinations_with } : {}),
+  };
+  return withRecipeKey(mission, job, index, "selection_rules", Object.keys(rules).length ? rules : undefined);
+}
+
+/** The combination `rule` (every setting's value) ticked (`runs`) or unticked. Only rules of that combination
+ * alone are added and removed: any other rule stays as written. `selected`: another rule of
+ * `select_only_with`, of more than this combination, selects it, so leaving it out takes a rule to skip it. */
+export function withCombination(mission: Mission, job: string, index: number, rule: SelectionRule, runs: boolean,
+  selected: boolean): Mission {
+  return withRules(mission, job, index, ({ select_only_with: only, skip_combinations_with: skip }) => {
+    const without = (rules: SelectionRule[] | null) => rules?.filter((each) => !sameRule(each, rule)) ?? null;
+    return runs
+      ? { select_only_with: only && !selected ? [...without(only)!, rule] : only, skip_combinations_with: without(skip) }
+      : { select_only_with: without(only), skip_combinations_with: only && !selected ? skip : [...without(skip) ?? [], rule] };
+  });
+}
+
+/** Nothing ticked, to choose only some: what each tick adds is selected (`select_only_with`), and the
+ * combinations unticked before (`settings`: every setting varied) need no rule any more. */
+export function withNoneChosen(mission: Mission, job: string, index: number, settings: string[]): Mission {
+  return withRules(mission, job, index, ({ skip_combinations_with: skip }) => ({
+    select_only_with: [], skip_combinations_with: skip?.filter((rule) => !ofOneCombination(rule, settings)) ?? null,
+  }));
+}
+
+/** Every combination runs: no rule is left. */
+export function withEveryCombination(mission: Mission, job: string, index: number): Mission {
+  return withRecipeKey(mission, job, index, "selection_rules", undefined);
+}
+
+/** `list` without `rule`. The last of `select_only_with` removed leaves the list out: everything is selected. */
+export function withRuleRemoved(mission: Mission, job: string, index: number, list: RuleList, rule: SelectionRule): Mission {
+  return withRules(mission, job, index, (rules) => {
+    const left = rules[list]?.filter((each) => !sameRule(each, rule)) ?? null;
+    return { ...rules, [list]: left?.length ? left : null };
+  });
+}
+
+/** A rule as a person reads it: `optimizer: lr = 0.01 and data_manager: batch_size = 512`. */
+export function ruleInWords(rule: SelectionRule): string {
+  if (!isRecord(rule)) return JSON.stringify(rule);
+  return Object.entries(rule).map(([setting, value]) => `${settingLabel(setting)} = ${valueText(value)}`).join(" and ");
+}
+
+/** A setting as a rule writes it (`component:path`), as the rest of the page shows it (`component: path`). */
+export function settingLabel(setting: string): string {
+  const path = setting.search(/[.[]/);
+  const colon = setting.indexOf(":");
+  return colon > 0 && (path === -1 || colon < path) ? `${setting.slice(0, colon)}: ${setting.slice(colon + 1)}` : setting;
+}
+
 /** `from_mission.into` when a recipe does not say it: where an analysis session loads a trained model from
  * (`DEFAULT_CHECKPOINT_INTO` of the launcher's schema). */
 export const DEFAULT_CHECKPOINT_INTO: MissionAddress = { component: "trained_model", path: ["model_checkpoint_path"] };

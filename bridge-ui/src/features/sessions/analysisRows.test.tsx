@@ -30,9 +30,14 @@ const ANALYSED = { mission: "train-1", picks: { "lr1/s1": [4] } };
 
 type Checked = OperationRequest<"launch"> & { gpus?: number | null };
 
+/** What the bridge says of the combinations of a seed varied over 1 and 2. */
+const SEEDS: Model<"VaryCombinationsView"> = { settings: ["session_config.rng_seed"], total: 2, running: 2, problems: [],
+  combinations: [{ values: [1], runs: true, rules: [] }, { values: [2], runs: true, rules: [] }] };
+const NOTHING_VARIED: Model<"VaryCombinationsView"> = { settings: [], total: 1, running: 1, problems: [], combinations: [{ values: [], runs: true, rules: [] }] };
+
 /** The box of an analysis of `ANALYSED` with the session file, opened; what it asked to be prepared, and what it
  * asked to be checked against its GPUs before (`check`: what that check answers). */
-async function open(check: (asked: Checked) => string[] = () => []) {
+async function open(check: (asked: Checked) => string[] = () => [], combinations = NOTHING_VARIED) {
   const prepared: OperationRequest<"launch">[] = [];
   const checked: Checked[] = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -44,6 +49,7 @@ async function open(check: (asked: Checked) => string[] = () => []) {
         checked.push(JSON.parse(text));
         return json({ problems: check(checked.at(-1)!), gpus_needed: 0, warnings: [] });
       }
+      if (path === "/api/v1/vary-combinations") return json(combinations);
       if (path !== "/api/v1/operations/launch/prepare") return json({ code: "failed", message: "not served", problems: [] }, 400);
       prepared.push(JSON.parse(text));
       return json({ prepared: "p1", kind: "launch", mission: null, expires: "2026-12-06T12:10:00Z", warnings: [], summary: SUMMARY });
@@ -135,4 +141,20 @@ test("what is checked against the GPUs before a launch is what is launched: its 
   expect(checked.at(-1)).toEqual({ edit, analysed, overrides, vary, host: checked.at(-1)!.host, gpus: checked.at(-1)!.gpus });
   expect(overrides).toHaveLength(1);
   expect(vary).toHaveLength(1);
+});
+
+test("an analysis leaves out the combinations unticked in its box: checked and launched with the same rules", async () => {
+  const { dialog, prepared, checked } = await open(undefined, SEEDS);
+  const rows = within(await dialog.findByLabelText("Overrides and values to vary"));
+  fireEvent.change(within(await dialog.findByLabelText("Asked at launch")).getByLabelText(/data\.batch_size/), { target: { value: "8" } });
+  await addRow(rows, "Vary", "session_config.rng_seed", "1, 2");
+  fireEvent.click(await rows.findByRole("button", { name: /All 2 combinations run/ }));
+  fireEvent.click(rows.getByRole("checkbox", { name: "Run session_config.rng_seed = 2" }));
+  const rules = { skip_combinations_with: [{ "session_config.rng_seed": 2 }] };
+  await waitFor(() => expect(checked.at(-1)!.selection_rules).toEqual(rules));
+  const preview = dialog.getByRole<HTMLButtonElement>("button", { name: "Preview" });
+  await waitFor(() => expect(preview.disabled).toBe(false));
+  fireEvent.click(preview);
+  await dialog.findByText("start run/at-4/000 on box");
+  expect(prepared.at(-1)!.selection_rules).toEqual(rules);
 });

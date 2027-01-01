@@ -78,11 +78,15 @@ function Panel({ title, more, actions, children }: {
 /** What the mission file says: its session file, and each job with its resources and the experiments
  * its recipes make (the sessions each runs, what it changes and varies, the launch whose checkpoints it
  * analyses); and the launches it runs after. Read from the file alone, nothing compiled. */
-function MissionSummary({ mission }: { mission: Mission }) {
+function MissionSummary({ mission, experiments }: {
+  mission: Mission;
+  /** How many experiments each recipe makes, by job (the bridge's count). */
+  experiments: Model<"MissionFileView">["recipe_experiments"];
+}) {
   const base = baseFileOf(mission);
   const after = afterOf(mission);
   const jobs = jobsOf(mission);
-  const total = totalExperiments(jobs.map(([, job]) => job));
+  const total = totalExperiments(jobs.flatMap(([name]) => experiments[name] ?? []));
   return (
     <Stack gap="md">
       <Stack gap={4} aria-label="Session file">
@@ -102,7 +106,7 @@ function MissionSummary({ mission }: { mission: Mission }) {
         {jobs.map(([name, job]) => {
           const resources = resourcesText(job);
           const recipes = recipesOf(job);
-          const count = totalExperiments([job]);
+          const count = totalExperiments(experiments[name] ?? []);
           return (
             <section key={name} className="mo-subpanel" aria-label={`Job ${name}`}>
               <Stack gap={6}>
@@ -116,7 +120,7 @@ function MissionSummary({ mission }: { mission: Mission }) {
                       ? "how many experiments depends on the checkpoints analysed" : plural(count, "experiment")}
                   </Text>
                 </Group>
-                <JobTree name={name} job={job} />
+                <JobTree name={name} job={job} experiments={experiments[name] ?? []} />
               </Stack>
             </section>
           );
@@ -229,7 +233,7 @@ function MissionDetails({ file, tab, at, onAt }: {
               )}
             </Group>
           }>
-          <MissionSummary mission={file.mission} />
+          <MissionSummary mission={file.mission} experiments={file.recipe_experiments} />
           <details>
             <summary>{generatedFrom ? "Generated mission YAML" : "Mission YAML"}</summary>
             <Code block>{file.text}</Code>
