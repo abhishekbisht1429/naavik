@@ -167,7 +167,10 @@ function ComponentDialog({
   onOpenImport,
   unwritten = false,
   recordedPins = [],
+  neededBy = [],
 }: {
+  /** What a component not written in the session file was added for, each opening the choice of what fills it instead. */
+  neededBy?: { consumer: string; pin: Pin; onReplace: () => void }[];
   /** Not written in the session file: its first value set writes its entry. */
   unwritten?: boolean;
   recordedPins?: Pin[];
@@ -244,6 +247,19 @@ function ComponentDialog({
               {ownProblems.map((problem) => <Text key={problem} size="sm">{problem}</Text>)}
             </Stack>
           </Alert>
+        )}
+        {neededBy.length > 0 && (
+          <Stack gap={4} role="group" aria-label="Needed by">
+            {neededBy.map(({ consumer, pin, onReplace }) => (
+              <Group key={`${consumer}.${pin.name}`} gap="xs" justify="space-between" wrap="nowrap">
+                <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+                  <Text span ff="monospace">{consumer}</Text> needs {pin.name === node.id ? "it" : `it as its ${pin.name}`}.
+                </Text>
+                <Button size="compact-sm" variant="light" style={{ flexShrink: 0 }} onClick={onReplace}
+                  aria-label={`Use something else for ${consumer}`}>Use something else…</Button>
+              </Group>
+            ))}
+          </Stack>
         )}
         <ComponentFiles entry={entry} restored={node.importedWith !== undefined} files={node.entry && !unwritten ? [...originFiles(view.session, node.entry)] : []}
           sessionFile={view.path} unwritten={unwritten} sourceFile={implemented?.source_file}
@@ -1224,6 +1240,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           node={openEntry?.node ?? openNode!}
           unwritten={openEntry !== undefined}
           recordedPins={imported.has(open.id) ? wiring.pins.get(open.id) : undefined}
+          neededBy={openEntry === undefined ? undefined : [...wiring.pins].flatMap(([consumer, pins]) => (imported.has(consumer) ? []
+            : pins.filter((pin) => pin.filler === open.id).map((pin) => ({ consumer, pin, onReplace: () => {
+              setOpen(null);
+              setPinOpen({ consumer, pin });
+            } }))))}
           view={view}
           current={openEntry?.current ?? current}
           files={files.data}

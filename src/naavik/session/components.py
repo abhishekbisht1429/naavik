@@ -1,7 +1,7 @@
 import math
 import re
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +13,7 @@ from naavik.components import (
     ExtendableComponent,
     Hook,
     IterationHook,
+    ModuleResource,
     Resource,
     SessionHook,
     Stateful,
@@ -204,6 +205,14 @@ class PlanningGaps:
             self.waiting_on.setdefault(spec.key, []).append(f"{consumer} ({asked}: {target})")
         left.setdefault(consumer, {})[asked] = why
 
+    def awaits(self, asked: str, target: str) -> bool:
+        """Whether an import not brought in here may fill `asked` with `target`."""
+        return bool(self._imports_bringing(asked, target))
+
+    def expected_imports(self) -> set[str]:
+        """What the imports not brought in here name themselves."""
+        return {name for spec, _ in self._not_brought for name in spec.instances}
+
     def _imports_bringing(self, asked: str, target: str) -> list[tuple[Any, Exception]]:
         """The imports not brought in that may fill `asked` with `target`: the
         one binding it as its role or importing it by name, else every one
@@ -352,6 +361,23 @@ def _shown_value(value: Any) -> Any:
     if value is None or isinstance(value, (bool, int, str)) or (isinstance(value, float) and math.isfinite(value)):
         return value
     return str(value)
+
+
+def _config_left(component_class: type[Component]) -> str | None:
+    """Why `component_class` cannot be built without a configuration; None:
+    it can. It can when its constructor is the inherited one, or takes no
+    config and it has no `config_schema`, or its `config_schema` gives every
+    field a default."""
+    schema = component_class.config_schema
+    if has_all_defaults(schema) or component_class.__init__ is Component.__init__ or (
+            schema is None and not constructor_takes_config(component_class)):
+        return None
+    required = fields_without_default(schema)
+    if not required:
+        return "its custom constructor takes a config, and it declares no config_schema to give one defaults"
+    return (f"its config requires {', '.join(repr(field) for field in required)}, "
+            f"which {'has' if len(required) == 1 else 'have'} no default")
+
 
 class SessionComponents:
     def __init__(
@@ -1921,7 +1947,8 @@ class SessionComponents:
 
         `gaps` given, what a session cannot build yet is planned anyway and
         noted there instead of raised: a dependency no registered component
-        fills, several could, or whose component cannot be made without a config, is left
+        fills, several could, or whose component is not added by itself
+        (`_left_to_decide`), is left
         out, an unfilled dependency of its consumer (`gaps.unfilled`): the
         session would not add it, so nothing stands for it; a root that cannot
         be made without a config is planned with an empty one
@@ -1999,12 +2026,25 @@ class SessionComponents:
                         [*path, name, edge.target], forbidden[edge.target],
                         importing,
                     )
+                held = edge.target in self.components or edge.target in plan or edge.target in component_configs
+                if not held and not is_instance_name(edge.target):
+                    left = self._left_to_decide(
+                        edge.target, target_class, known | set(plan) | set(forbidden), gaps,
+                        named=self.role_bindings.is_bound(edge.asked, consumer=name))
+                    if left is not None:            # the session would not add it: nothing fills the pin
+                        error = self._not_added(edge.target, left, needed_by=name, asked=edge.asked,
+                                                known=known, gaps=gaps)
+                        if gaps is None:
+                            raise error
+                        gaps.left_open(name, edge.asked, edge.target, str(error))
+                        edges.remove(edge)
+                        continue
                 target_args = None
-                if gaps is not None and edge.target not in self.components and edge.target not in plan:
+                if gaps is not None and not held:
                     try:
                         target_args = self._constructor_args(
                             edge.target, target_class, component_configs, needed_by=name)
-                    except RuntimeError as error:   # the session would not add it: nothing fills the pin
+                    except RuntimeError as error:   # an instance the session does not configure
                         gaps.left_open(name, edge.asked, edge.target, str(error))
                         edges.remove(edge)
                         continue
@@ -2035,6 +2075,91 @@ class SessionComponents:
         self._check_instances_together(plan, gaps)
         return plan
 
+    def _left_to_decide(
+            self,
+            name: str,
+            component_class: type[Component],
+            held: Collection[str],
+            gaps: "PlanningGaps | None" = None,
+            *,
+            named: bool = False,
+    ) -> str | None:
+        """What someone must decide before `name`, which a component needs and
+        the session does not configure, can be added; None: nothing, so the
+        session adds it by itself.
+
+        Three things are a decision: a setting with no default; whether a
+        model (a `ModuleResource`) starts from new weights, unless the session
+        named it in a binding (`named`); and what fills a dependency nothing
+        fills, which includes one on a component that is itself not added for
+        such a reason. `held`: what the session holds, or will. What an import
+        not read here may bring (`gaps`) is not undecided: it is waited for.
+        """
+        if (reason := _config_left(component_class)) is not None:
+            return reason
+        if issubclass(component_class, ModuleResource) and not named:
+            return "it is a model, which would start from new, untrained weights"
+        held = {*held, name}
+        left: dict[str, str] = {}
+        edges = self._resolved_edges(
+            component_class, name, held,
+            unresolved=lambda edge, error: left.__setitem__(edge.asked, str(error)))
+        for edge in edges:
+            if (not edge.activates or edge.target in held or edge.target in self.components
+                    or (gaps is not None and gaps.awaits(edge.asked, edge.target))):
+                continue
+            try:
+                _, target_class = self._registered_component_class(
+                    edge.asked, edge.expected_type, consumer=component_class, resolved_name=edge.target)
+            except (ValueError, RuntimeError) as error:     # nothing registered fills it
+                left[edge.asked] = str(error)
+                continue
+            if is_instance_name(edge.target):
+                left[edge.asked] = f"'{edge.target}' is not configured in this session"
+                continue
+            why = self._left_to_decide(
+                edge.target, target_class, held, gaps,
+                named=self.role_bindings.is_bound(edge.asked, consumer=name))
+            if why is not None:
+                left[edge.asked] = f"'{edge.target}' is not added by itself either: {why}"
+        if not left:
+            return None
+        if len(left) == 1:
+            [(asked, why)] = left.items()
+            return f"nothing fills the '{asked}' it needs ({' '.join(why.split()).rstrip('.')})"
+        return f"nothing fills what it needs: {', '.join(repr(asked) for asked in sorted(left))}"
+
+    def _not_added(
+            self,
+            name: str,
+            reason: str,
+            *,
+            needed_by: str | None,
+            asked: str | None = None,
+            known: Iterable[str] = (),
+            gaps: "PlanningGaps | None" = None,
+    ) -> RuntimeError:
+        """The error for `name`, which has no entry and is not added by itself
+        for `reason`; needed by a component, one that could not be wired."""
+        imported = sorted(
+            instance for instance in {*self.components, *known, *(gaps.expected_imports() if gaps else ())}
+            if implementation_of(instance) == name
+            and has_imported_suffix(instance)
+        )
+        return (ComponentDependencyError if needed_by else RuntimeError)(
+            f"Component '{name}' "
+            + (f"is needed by '{needed_by}' but has" if needed_by else "has")
+            + f" no entry in this session. It is not added by itself: {reason}. "
+            f"Add a top-level component mapping for '{name}'."
+            + (f" Or name another component to fill '{asked}': "
+               f"{needed_by}: {{{DEPENDENCY_BINDINGS_KEY}: {{{asked}: <component>}}}}." if needed_by and asked else "")
+            + (
+                f" Imported without `instance_name`, {imported} fill a "
+                "dependency only when named: bind one to use it."
+                if imported else ""
+            )
+        )
+
     def _constructor_args(
             self,
             name: str,
@@ -2046,12 +2171,13 @@ class SessionComponents:
         """Return the arguments `name` is constructed with, or say why none.
 
         A configured component gets its mapping. An unconfigured one is built
-        only when that needs no decision: its constructor is the inherited
-        one, or takes no config and it has no `config_schema`, or its `config_schema` gives every field a default, in which
-        case it gets `{}` so it holds a configuration mapping like any
-        configured component (and so can be extended later). Refused, the
-        message names the component that needs it (`needed_by`) and the
-        fields a config of it must give.
+        only when its configuration needs no decision (`_config_left`): with
+        `{}` where its `config_schema` gives every field a default, so it
+        holds a configuration mapping like any configured component (and so
+        can be extended later), else with nothing. Refused, the message names
+        the component that needs it (`needed_by`) and the fields a config of
+        it must give. Whether a component that is needed is added at all is
+        decided before (`_left_to_decide`).
         """
         if name in component_configs:
             return (component_configs[name],)
@@ -2072,37 +2198,9 @@ class SessionComponents:
                 f"instances of '{implementation_of(name)}': "
                 f"{configured or 'none'}."
             )
-        if has_all_defaults(component_class.config_schema):
-            return ({},)
-        if component_class.__init__ is Component.__init__ or (
-                component_class.config_schema is None
-                and not constructor_takes_config(component_class)
-        ):
-            return ()
-        imported = sorted(
-            instance for instance in self.components
-            if implementation_of(instance) == name
-            and has_imported_suffix(instance)
-        )
-        required = fields_without_default(component_class.config_schema)
-        reason = (
-            f"its config requires {', '.join(repr(field) for field in required)}, "
-            f"which {'has' if len(required) == 1 else 'have'} no default"
-            if required else
-            "its custom constructor takes a config, and it declares no "
-            "config_schema to give one defaults"
-        )
-        raise RuntimeError(
-            f"Component '{name}' "
-            + (f"is needed by '{needed_by}' but has" if needed_by else "has")
-            + f" no entry in this session. It is not added by itself: {reason}. "
-            f"Add a top-level component mapping for '{name}'."
-            + (
-                f" Imported without `instance_name`, {imported} fill a "
-                "dependency only when named: bind one to use it."
-                if imported else ""
-            )
-        )
+        if (reason := _config_left(component_class)) is not None:
+            raise self._not_added(name, reason, needed_by=needed_by)
+        return ({},) if has_all_defaults(component_class.config_schema) else ()
 
     def _construction_order(
             self,

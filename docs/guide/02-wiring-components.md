@@ -24,12 +24,24 @@ metrics: {}
 The framework recursively activates resources, hooks, steps, and wrapped hooks
 required by those roots, plus any [companions](#companions) they declare, and
 constructs each one after everything it declared. A missing dependency is
-constructed automatically when that needs no decision: its class declares a
-[`config_schema`](../concepts/component-model.md#declaring-a-configuration-schema)
-whose every field has a default (it is then built with `{}`, so it can still be
-changed by `--extend-session`), or its effective constructor is the inherited
-`Component.__init__` (built without arguments). Otherwise, add a top-level
-mapping for it. Unrelated registered components stay inactive. Every component
+constructed automatically only when nothing is left to decide, about it or
+about anything it needs in turn:
+
+- **its settings**: its class declares a
+  [`config_schema`](../concepts/component-model.md#declaring-a-configuration-schema)
+  whose every field has a default (it is then built with `{}`, so it can still be
+  changed by `--extend-session`), or its effective constructor is the inherited
+  `Component.__init__` (built without arguments);
+- **its weights**: it is not a model (a `ModuleResource`), which would start
+  from new, untrained weights without anyone asking for them;
+- **its parts**: every dependency it declares is filled, or can be added by
+  the same rule.
+
+Otherwise the session is refused, naming what is to be decided. Add a top-level
+mapping for the component (`my_model: {}` for a model with new weights), or
+name what fills the dependency instead, in the consumer's own
+[`dependency_bindings`](#naming-the-instance-a-component-should-use). A model
+named in a binding is chosen, so it needs no entry. Unrelated registered components stay inactive. Every component
 the roots need is known and checked before any constructor runs. A dependency
 cycle has no valid construction order and is rejected, naming the chain that
 closed it.
@@ -172,8 +184,8 @@ optimizer_step:
   dependency_bindings: {clip_gradients: scale_gradients}
 ```
 
-Such a component can be activated without an entry only because it needs no
-settings, so building it with `{}` changes nothing about how it is built. The
+Such a component can be activated without an entry only because nothing about
+it is left to decide, so building it with `{}` changes nothing about how it is built. The
 entry does make it a configured root: it stays active even if nothing needs
 it any more, and it is built in the order the entries are listed
 (dependencies first). That order matters only when a constructor draws

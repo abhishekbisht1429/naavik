@@ -820,6 +820,21 @@ test("a component the session does not write has its pins; wiring one writes it 
     .map((item) => item.path)).toEqual(["logger", "logger.dependency_bindings.optimizer"]));
 }, 20_000);
 
+test("the card of a component the session added by itself says what needs it, and offers something else for it", async () => {
+  const answer = bridge(() => json({ ...GRAPH, edges: [...GRAPH.edges,
+    { ...GRAPH.edges[0]!, kind: "requires", source: "optimizer", target: "logger", asked: "logger" }] }));
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
+    ? json([catalogEntry("adam", "resource", "project"), catalogEntry("console_logger", "hook", "framework")]) : answer(url, request));
+  fireEvent.click(await canvasNode("logger"));
+  const card = await screen.findByRole("dialog");
+  const needed = within(card).getByRole("group", { name: "Needed by" });
+  expect(needed.textContent).toContain("optimizer needs it.");
+  fireEvent.click(within(needed).getByRole("button", { name: "Use something else for optimizer" }));
+
+  expect(await screen.findByRole("dialog", { name: "optimizer needs logger" })).toBeTruthy();
+  expect(posted(sent, "/api/v1/configs/resolve")).toEqual([]);      // nothing is changed until something is chosen
+}, 15_000);
+
 test("a graph that cannot be planned says why", async () => {
   renderAt(`/sessions/${FILE}`, bridge(() => json({ code: "project_code_failed", message: "importing project.components failed", problems: [] }, 422)));
   expect(await screen.findByText("importing project.components failed")).toBeTruthy();

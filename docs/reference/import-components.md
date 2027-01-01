@@ -222,8 +222,11 @@ when something names it: a binding (`role_bindings`, or a component's own
 `dependency_bindings`) or an `overwritten_dependencies` target. It is
 never handed over as the only instance of its implementation: a component
 asking for `data_manager` while the import brought `data_manager#imported`
-gets a `data_manager` of its own, built as usual, or an error if one cannot
-be built without configuration.
+gets a `data_manager` of its own when one is
+[added by itself](../guide/02-wiring-components.md#selecting-components), else
+an error naming the imported one. A model is never added by itself, so one
+imported and left unconnected is an error, not a new model with untrained
+weights.
 
 **With `instance_name`**, imported instances are ordinary instances of this
 session: a dependency resolves to one exactly as it would to an instance this

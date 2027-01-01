@@ -335,8 +335,9 @@ Every relation is drawn between **pins**:
   bar's) left or right side, along the top of a resource: a glowing ring,
   gold when wired here, cyan when filled by a role, white (dark grey on a light
   page) when filled by a component of its name. One nothing fills is red, unlit, with no line, and
-  so is one whose component of its name the session would not add (its config needs a value that has
-  no default): that component is not drawn, as the session would not have it. Clicking the pin offers
+  so is one whose component of its name the session would not
+  [add by itself](../guide/02-wiring-components.md#selecting-components) (its config needs a value that has
+  no default, it is a model, or something it needs is still to be chosen): that component is not drawn, as the session would not have it. Clicking the pin offers
   it first, with the fields its config needs; adding it writes its entry and opens its card. The line comes from
   what fills it, which has a glowing blue **output** ring per line (in the
   bottom half of its side; along a resource's bottom): a line never splits.
@@ -414,6 +415,8 @@ apply yet, a value still to be filled in, say):
   dependency pulls in) is drawn and edited as any other: its dialog shows
   its fields, and the first value set, or the first of its pins wired,
   writes its entry, from the values it had (a default instance's defaults).
+  It names each component that needs it, and **Use something else...** opens
+  that one's pin, where another is chosen.
 - Whatever is wrong with it, a component is drawn where it belongs. One
   with something still to fix (a value it requires still to be filled in, a
   value that does not read, a dependency nothing fills or one not configured
