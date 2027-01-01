@@ -10,7 +10,7 @@ commits: a saved mission file is launched once it is committed."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from fastapi import APIRouter, Request
@@ -47,6 +47,16 @@ def mission_files(request: Request):
         root, receipts_dir=None, graph=_config_file_graph(request)))
 
 
+class RecipeExperimentsView(FromDomain):
+    """How many experiments a recipe makes (`actions.missions.RecipeExperiments`)."""
+
+    #: The combinations of its `vary` values, and how many of them run (`selection_rules`).
+    combinations: int
+    combinations_run: int
+    #: None: one per checkpoint it takes, which only compiling it knows.
+    experiments: int | None
+
+
 class MissionFileView(FromDomain):
     """A mission file (`actions.missions.MissionFileView`): a regular one as
     written, or one generated from a session file launched by itself, as a
@@ -65,6 +75,8 @@ class MissionFileView(FromDomain):
     version: str | None = None
     #: The session file it is generated from; None: a regular mission file.
     generated_from: str | None = None
+    #: How many experiments each recipe makes, by job, in the recipes' order.
+    recipe_experiments: dict[str, list[RecipeExperimentsView]] = {}
 
 
 @domain_route(router, "/mission-draft/{path:path}", dict[str, Any])
@@ -241,6 +253,63 @@ def preview(draft: Draft, request: Request) -> Any:
                    snapshot=found.snapshot, warnings=reading.warnings,
                    data_migration=(DatasetMigrationPreview.model_validate(found.data_migration)
                                    if found.data_migration is not None else None))
+
+
+#: The most combinations of a recipe listed: more are only counted.
+MOST_COMBINATIONS = 1000
+
+
+class VaryingRecipe(ApiModel):
+    """What a recipe varies and which combinations it selects, as a mission
+    file holds them (`selection_rules` None: every one)."""
+
+    vary: list[dict[str, Any]]
+    selection_rules: dict[str, Any] | None = None
+
+
+class RuleAtView(FromDomain):
+    #: `select_only_with` or `skip_combinations_with`.
+    list: Literal["select_only_with", "skip_combinations_with"]
+    index: int
+
+
+class CombinationView(FromDomain):
+    """One combination (`selection_rules.Combination`)."""
+
+    #: One per setting, in `VaryCombinationsView.settings`' order.
+    values: list[Any]
+    #: Whether an experiment runs it.
+    runs: bool
+    #: Every rule it matches.
+    rules: list[RuleAtView]
+
+
+class VaryCombinationsView(ApiModel):
+    """A recipe's combinations as its rules decide them (`selection_rules.VaryCombinations`)."""
+
+    #: Each setting varied as a rule writes it (`component:path`); a row with no setting or no value yet is left out.
+    settings: list[str]
+    total: int
+    running: int
+    #: The first `MOST_COMBINATIONS`, in the order experiments are numbered.
+    combinations: list[CombinationView]
+    #: What is wrong with the rules, each located at its rule (from `selection_rules`).
+    problems: list[ErrorProblem]
+
+
+@router.post("/vary-combinations", response_model=VaryCombinationsView)
+def vary_combinations(recipe: VaryingRecipe, request: Request) -> Any:
+    """Every combination of the values a recipe varies, whether an experiment
+    runs it and the rules that decide it (`selection_rules`), by the function
+    a launch makes its experiments with. Read from the recipe alone: nothing
+    is compiled and no host is asked, so it answers while rules are edited."""
+    from naavik.launcher.config.selection_rules import vary_combinations as decided
+
+    found = decided(recipe.vary, recipe.selection_rules, most=MOST_COMBINATIONS)
+    return VaryCombinationsView(
+        settings=found.settings, total=found.total, running=found.running,
+        combinations=[CombinationView.model_validate(each) for each in found.combinations],
+        problems=_problems(found.problems, _root(request)))
 
 
 class SaveMission(SavingHistory):

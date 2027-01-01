@@ -5199,6 +5199,48 @@
         }
       }
     },
+    "/api/v1/vary-combinations": {
+      "post": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Vary Combinations",
+        "description": "Every combination of the values a recipe varies, whether an experiment\nruns it and the rules that decide it (`selection_rules`), by the function\na launch makes its experiments with. Read from the recipe alone: nothing\nis compiled and no host is asked, so it answers while rules are edited.",
+        "operationId": "vary_combinations_api_v1_vary_combinations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaryingRecipe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaryCombinationsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mission-files/new": {
       "post": {
         "tags": [
@@ -15355,6 +15397,34 @@
         "title": "ColumnView",
         "description": "A hyperparameter column (`reporting.Column`)."
       },
+      "CombinationView": {
+        "properties": {
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values"
+          },
+          "runs": {
+            "type": "boolean",
+            "title": "Runs"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleAtView"
+            },
+            "type": "array",
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "values",
+          "runs",
+          "rules"
+        ],
+        "title": "CombinationView",
+        "description": "One combination (`selection_rules.Combination`)."
+      },
       "CombineChoiceChange": {
         "properties": {
           "session_file": {
@@ -20064,6 +20134,18 @@
             "title": "Vary",
             "default": []
           },
+          "selection_rules": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Rules"
+          },
           "mission_file": {
             "anyOf": [
               {
@@ -20776,6 +20858,18 @@
             "title": "Vary",
             "default": []
           },
+          "selection_rules": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Rules"
+          },
           "mission_file": {
             "anyOf": [
               {
@@ -20878,7 +20972,7 @@
         },
         "type": "object",
         "title": "LaunchRequest",
-        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says).\n`analysed`: the edit is an analysis session's, and this launch of its\nmission analyses these checkpoints, an experiment each. `overrides` and\n`vary`: more of an edit's launch, as a mission file's recipe holds them\n(`{component?, path, value}`, after the edit's own; `{component?, path,\nvalues}`: an experiment per combination of the values, of each\ncheckpoint analysed), checked as a recipe's are."
+        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says).\n`analysed`: the edit is an analysis session's, and this launch of its\nmission analyses these checkpoints, an experiment each. `overrides` and\n`vary`: more of an edit's launch, as a mission file's recipe holds them\n(`{component?, path, value}`, after the edit's own; `{component?, path,\nvalues}`: an experiment per combination of the values, of each\ncheckpoint analysed), checked as a recipe's are; `selection_rules`:\nwhich of those combinations run (a recipe's; None: every one)."
       },
       "LaunchSummary": {
         "properties": {
@@ -22293,6 +22387,17 @@
               }
             ],
             "title": "Generated From"
+          },
+          "recipe_experiments": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RecipeExperimentsView"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Recipe Experiments",
+            "default": {}
           }
         },
         "type": "object",
@@ -22302,7 +22407,8 @@
           "text",
           "mission",
           "version",
-          "generated_from"
+          "generated_from",
+          "recipe_experiments"
         ],
         "title": "MissionFileView",
         "description": "A mission file (`actions.missions.MissionFileView`): a regular one as\nwritten, or one generated from a session file launched by itself, as a\nlaunch of it with no choices would generate it now. Its text, its\ncontent's hash (what a save over a regular one expects) and the mapping\nits YAML says (what a draft edits)."
@@ -26257,6 +26363,37 @@
         "title": "QuantityView",
         "description": "Something the sessions recorded (`presentation.Quantity`)."
       },
+      "RecipeExperimentsView": {
+        "properties": {
+          "combinations": {
+            "type": "integer",
+            "title": "Combinations"
+          },
+          "combinations_run": {
+            "type": "integer",
+            "title": "Combinations Run"
+          },
+          "experiments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "combinations",
+          "combinations_run",
+          "experiments"
+        ],
+        "title": "RecipeExperimentsView",
+        "description": "How many experiments a recipe makes (`actions.missions.RecipeExperiments`)."
+      },
       "RecordFactView": {
         "properties": {
           "group": {
@@ -27243,6 +27380,28 @@
         ],
         "title": "Role",
         "description": "A declared role (`catalog.RoleEntry`)."
+      },
+      "RuleAtView": {
+        "properties": {
+          "list": {
+            "type": "string",
+            "enum": [
+              "select_only_with",
+              "skip_combinations_with"
+            ],
+            "title": "List"
+          },
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          }
+        },
+        "type": "object",
+        "required": [
+          "list",
+          "index"
+        ],
+        "title": "RuleAtView"
       },
       "RunCheckpoint": {
         "properties": {
@@ -31324,6 +31483,79 @@
           "value"
         ],
         "title": "VariantEntry"
+      },
+      "VaryCombinationsView": {
+        "properties": {
+          "settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running"
+          },
+          "combinations": {
+            "items": {
+              "$ref": "#/components/schemas/CombinationView"
+            },
+            "type": "array",
+            "title": "Combinations"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "total",
+          "running",
+          "combinations",
+          "problems"
+        ],
+        "title": "VaryCombinationsView",
+        "description": "A recipe's combinations as its rules decide them (`selection_rules.VaryCombinations`)."
+      },
+      "VaryingRecipe": {
+        "properties": {
+          "vary": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Vary"
+          },
+          "selection_rules": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vary"
+        ],
+        "title": "VaryingRecipe",
+        "description": "What a recipe varies and which combinations it selects, as a mission\nfile holds them (`selection_rules` None: every one)."
       },
       "VerdictView": {
         "properties": {

@@ -664,12 +664,14 @@ class LaunchRequest(ApiModel):
     `vary`: more of an edit's launch, as a mission file's recipe holds them
     (`{component?, path, value}`, after the edit's own; `{component?, path,
     values}`: an experiment per combination of the values, of each
-    checkpoint analysed), checked as a recipe's are."""
+    checkpoint analysed), checked as a recipe's are; `selection_rules`:
+    which of those combinations run (a recipe's; None: every one)."""
 
     edit: Edit | None = None
     analysed: AnalysedCheckpoints | None = None
     overrides: list[dict[str, Any]] = []
     vary: list[dict[str, Any]] = []
+    selection_rules: dict[str, Any] | None = None
     mission_file: str | None = None
     jobs: list[str] = []
     recipes: list[str] = []
@@ -689,8 +691,9 @@ class LaunchRequest(ApiModel):
             raise ValueError("'jobs' and 'recipes' select part of a mission file; an edit is one experiment")
         if self.mission_file is not None and self.analysed is not None:
             raise ValueError("'analysed' is an edit's; a mission file says what it analyses (from_mission)")
-        if self.mission_file is not None and (self.overrides or self.vary):
-            raise ValueError("'overrides' and 'vary' are an edit's; a mission file's recipes say their own")
+        if self.mission_file is not None and (self.overrides or self.vary or self.selection_rules is not None):
+            raise ValueError("'overrides', 'vary' and 'selection_rules' are an edit's; a mission file's recipes say "
+                             "their own")
         if self.mission_file is not None and any(
                 value is not None for value in (self.note, self.gpus, self.walltime)):
             raise ValueError("'note', 'gpus' and 'walltime' are an edit's; a mission file sets its own")
@@ -730,6 +733,7 @@ def _session_launched(request: LaunchRequest, edit: edits.ConfigEdit) -> dict:
     `_session_mission`): the one reading of the request, for launching it
     and for checking it before (`launch_check`)."""
     return dict(override_entries=[*edit.overrides, *request.overrides], vary=request.vary,
+                selection_rules=request.selection_rules,
                 note=request.note, gpus=request.gpus, walltime=request.walltime,
                 engine_options=request.engine_options,
                 analysed=request.analysed.domain() if request.analysed else None)
