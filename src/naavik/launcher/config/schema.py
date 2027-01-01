@@ -16,6 +16,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from naavik.launcher.config.names import EarlierForm
+from naavik.launcher.config.selection_rules import (
+    EVERY_COMBINATION, SelectionRules, count_running, read_selection_rules, vary_rows)
 from naavik.launcher.config.torch_builds import TORCH_BUILD, TORCH_BUILDS, name_problem
 from naavik.launcher.errors import Item, Location, ProblemKind, Problems
 from naavik.launcher.names import check_command_argument, check_name
@@ -879,6 +881,14 @@ class Experiment:
     #: `config_files`: several session configs, one axis (each file with
     #: every `vary` combination); () otherwise (then `config`, or the base).
     configs: tuple[str, ...] = ()
+    #: `selection_rules`: which of the `vary` combinations run.
+    selection_rules: SelectionRules = EVERY_COMBINATION
+
+    @property
+    def combinations_run(self) -> int:
+        """How many combinations of its `vary` values run (of each session
+        config, and of each checkpoint of a `from_mission`)."""
+        return count_running(vary_rows(self.matrix)[0], self.selection_rules)
 
 
 @dataclass(frozen=True)
@@ -1545,7 +1555,8 @@ def _parse_group(name, raw, where, problems) -> Group | None:
 def _parse_experiment(raw, where, problems) -> Experiment | None:
     """One recipe (inside: an experiment) of a job."""
     reader = _Reader(raw, where, problems,
-                     {"name", "overrides", "vary", "config_file", "config_files", "from_mission"})
+                     {"name", "overrides", "vary", "selection_rules", "config_file", "config_files",
+                      "from_mission"})
     name = reader.get("name", required=True)
     config = reader.string("config_file")
     configs = _config_files(reader.get("config_files"), _child(where, "config_files"), problems)
@@ -1596,9 +1607,12 @@ def _parse_experiment(raw, where, problems) -> Experiment | None:
                 problems.add(
                     f"{where}.{key}[{index}].values must be a non-empty list"
                 )
+    rules = EVERY_COMBINATION
+    if "selection_rules" in reader.raw:
+        rules = read_selection_rules(reader.get("selection_rules"), matrix, _child(where, "selection_rules"), problems)
     if name is None or not isinstance(overrides, list) or not isinstance(matrix, list):
         return None
-    return Experiment(name, tuple(overrides), tuple(matrix), config, from_mission, configs)
+    return Experiment(name, tuple(overrides), tuple(matrix), config, from_mission, configs, rules)
 
 
 def _config_files(raw, where, problems) -> tuple[str, ...]:

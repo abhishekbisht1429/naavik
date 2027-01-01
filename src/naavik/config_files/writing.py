@@ -19,6 +19,7 @@ from typing import Any
 import yaml
 
 from naavik.config_files.loading import read_yaml
+from naavik.config_files.values import equal_by_type
 from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
 
 #: A place in a document: mapping keys and list indices.
@@ -233,6 +234,15 @@ def _write_differences(document, old: Any, new: Any, path: Path) -> None:
     _node_at(document, path[:-1])[path[-1]] = written(new)
 
 
+def _of_another_type(old: Any, new: Any, path: Path = ()) -> list[Path]:
+    """Where `new`, equal to `old`, has a value of another type (`1.0` for `1`)."""
+    if isinstance(old, Mapping):
+        return [found for key in old for found in _of_another_type(old[key], new[key], (*path, key))]
+    if isinstance(old, list):
+        return [found for index, item in enumerate(old) for found in _of_another_type(item, new[index], (*path, index))]
+    return [] if equal_by_type(old, new) else [path]
+
+
 def mapping_text(new: Mapping) -> bytes:
     """`new` as the YAML `write_mapping` writes for a new file."""
     writer, document = round_trip("")
@@ -241,11 +251,15 @@ def mapping_text(new: Mapping) -> bytes:
 
 
 def write_mapping(path: str | os.PathLike, new: Mapping, *, expected_sha256: str | None,
-                  check: Callable[[bytes], None] | None = None) -> str:
+                  check: Callable[[bytes], None] | None = None,
+                  numbers_as: Callable[[Mapping], Mapping] | None = None) -> str:
     """Write the mapping `new` as the YAML file at `path`: a new file, or the
     existing one (whose content's hash is `expected_sha256`) changed only
     where it differs from `new`, its comments and the text of the rest kept.
-    `check` sees the bytes to write first (raising refuses them). Returns
+    `check` sees the bytes to write first (raising refuses them).
+    `numbers_as`: what the file would read as -> the same mapping with each
+    number of the kind it is to have (`1.0`, `1`): a number that did not
+    change keeps the kind the file has, whichever kind `new` has. Returns
     the written content's sha256; refused (`PlanError`, a conflict) as
     `check_target_file` says."""
     target = os.path.realpath(os.fspath(path))
@@ -257,6 +271,13 @@ def write_mapping(path: str | os.PathLike, new: Mapping, *, expected_sha256: str
                                  ProblemKind.INVALID_VALUE, Location(file=target))])
     _write_differences(document, _plain(document), dict(new), ())
     data = dumped(writer, document)
+    if numbers_as is not None:
+        reads = read_yaml(data)
+        kinds = numbers_as(reads)
+        if places := _of_another_type(reads, kinds) if kinds == reads else ():
+            for place in places:
+                set_in(document, place, kinds)
+            data = dumped(writer, document)
     if read_yaml(data) != _plain(dict(new)):
         raise PlanError([Problem(f"{target}: the file to write would not read back as given; "
                                  "nothing was written", ProblemKind.OTHER, Location(file=target))])

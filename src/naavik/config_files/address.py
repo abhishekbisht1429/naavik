@@ -74,6 +74,24 @@ class Address:
         return data
 
 
+def setting_entry(text: str) -> dict | None:
+    """A setting written as text, `component:path` or `path` (a dotted path),
+    as `{component?, path}` (what `parse_address` reads); None when a part
+    of it is missing. `component:` comes before the path's first `.` or `[`."""
+    text = text.strip()
+    head = min([index for index in (text.find("."), text.find("[")) if index != -1] or [len(text)])
+    if ":" not in text[:head]:
+        return {"path": text} if text else None
+    component, _, path = text.partition(":")
+    return {"path": path, "component": component} if component and path else None
+
+
+def setting_text(address: Address) -> str:
+    """`address` as `setting_entry` reads it: `component:path`, or `path`."""
+    path = _key(address.path)
+    return path if address.component is None else f"{address.component}:{path}"
+
+
 _PATH_FORMS = (
     "a dotted string (`optimizer.kwargs.lr`, an item of a list as "
     "`param_groups[match=head.*].kwargs.lr`) or a list of keys, with an "

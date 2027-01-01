@@ -13,7 +13,6 @@ are left to whoever compares (`config.LaunchDefaults`: the code as it is now).""
 
 from __future__ import annotations
 
-import math
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -322,8 +321,7 @@ class _Launch:
                 f"where its values come from is not known: the mission file as launched has no recipe "
                 f"{recipe_name} in the job {group_name}",))
         files = recipe.configs or (recipe.config or self.manifest.training_config,)
-        combinations = math.prod(len(entry.get("values") or ()) for entry in recipe.matrix) if recipe.matrix else 1
-        session_file = files[(int(number) // max(combinations, 1)) % len(files)]
+        session_file = files[(int(number) // max(recipe.combinations_run, 1)) % len(files)]
         made["session_file"] = session_file
         try:
             resolved = self._resolved_file(session_file)

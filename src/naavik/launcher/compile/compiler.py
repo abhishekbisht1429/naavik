@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 
 import dataclasses
-import itertools
 import json
 import posixpath
 import re
@@ -62,6 +61,7 @@ from naavik.launcher.config.python_rules import (
 )
 from naavik.launcher.ports.repository import RepositoryReader, Snapshot
 from naavik.launcher.config.generated_requirements import COMMAND, PYPROJECT, out_of_date
+from naavik.launcher.config.selection_rules import EVERY_COMBINATION, SelectionRules, combinations
 from naavik.launcher.config.requirements import (
     Requirements,
     RequirementsError,
@@ -1443,11 +1443,11 @@ def _overridden(session, overrides, refused: Callable[[ValueError], None]):
     return session
 
 
-def _combinations(matrix) -> Iterator[tuple]:
-    """Every combination of a recipe's parsed `vary` values, one at a time in
-    the order its experiments are numbered; the one of no value when it
-    varies nothing."""
-    return itertools.product(*(values for _, values in matrix))
+def _combinations(matrix, rules: SelectionRules) -> Iterator[tuple]:
+    """Each combination of a recipe's parsed `vary` values that runs (its
+    `selection_rules` select it), one at a time in the order its experiments
+    are numbered; the one of no value when it varies nothing."""
+    return (each.values for each in combinations(matrix, rules) if each.runs)
 
 
 def _varied(session, matrix, combination, refused: Callable[[ValueError], None]):
@@ -1461,10 +1461,11 @@ def _varied(session, matrix, combination, refused: Callable[[ValueError], None])
     return session
 
 
-def recipe_sessions(base_session: Mapping, overrides, vary) -> Iterator[Mapping]:
+def recipe_sessions(base_session: Mapping, overrides, vary,
+                    selection_rules: SelectionRules = EVERY_COMBINATION) -> Iterator[Mapping]:
     """The session each experiment of a recipe runs (its `overrides` and
-    `vary`, as the mission file holds them), made of the session its file
-    makes as compiling the recipe makes it: the same entries read, applied
+    `vary`, as the mission file holds them, and its `selection_rules`, read),
+    made of the session its file makes as compiling the recipe makes it: the same entries read, applied
     and combined by the same code, so what is checked before a launch is
     what the launch runs. Without what only compiling knows (the checkpoint
     a `from_mission` recipe reads, the host's paths); an entry that cannot
@@ -1478,7 +1479,7 @@ def recipe_sessions(base_session: Mapping, overrides, vary) -> Iterator[Mapping]
     parsed = _parse_entries(overrides, "value", "overrides", base_session, found)
     session = _overridden(base_session, parsed, left_out)
     matrix = _parse_entries(vary, "values", "vary", base_session, found, applied_to=session)
-    for combination in _combinations(matrix):
+    for combination in _combinations(matrix, selection_rules):
         yield _varied(session, matrix, combination, left_out)
 
 
@@ -1944,7 +1945,7 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
             asked: set[tuple[str, str]] = set()
             for source in sources:
                 for path, session, matrix, into in per_file:
-                    for combination in _combinations(matrix):
+                    for combination in _combinations(matrix, experiment.selection_rules):
                         number += 1
                         task_session = session
                         if source is not None:

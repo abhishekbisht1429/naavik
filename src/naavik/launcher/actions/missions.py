@@ -590,7 +590,7 @@ def _session_mission(relative: str, project, *, overrides: Sequence[str] = (), n
                      gpus: int | None = None, walltime: str | None = None,
                      override_entries: Sequence[Mapping] = (), after: Sequence[str] = (),
                      engine_options: Sequence[str] = (), analysed: "Analysed | None" = None,
-                     vary: Sequence[Mapping] = ()) -> dict:
+                     vary: Sequence[Mapping] = (), selection_rules: Mapping | None = None) -> dict:
     """The mission a launch of the session file `relative` is, as it is
     written (`quick_run.run_manifest`; the arguments as
     `compile_session_mission` has them): what is compiled to launch it, and
@@ -602,7 +602,8 @@ def _session_mission(relative: str, project, *, overrides: Sequence[str] = (), n
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
         override_entries=override_entries, after=[*after, *(analysed.after if analysed else ())],
-        engine_options=engine_options, recipes=analysed.recipes() if analysed else None, vary=vary)
+        engine_options=engine_options, recipes=analysed.recipes() if analysed else None, vary=vary,
+        selection_rules=selection_rules)
 
 
 def session_launch_check(session_file: Path, session: Mapping, selection: HostSelection, report: Reporter,
@@ -640,7 +641,8 @@ def session_launch_check(session_file: Path, session: Mapping, selection: HostSe
     # A scheduler without a pool of naavik's (any but the builtin one) says none.
     pool = getattr(get_scheduler(profile.scheduler).dialect(profile.scheduler_settings), "gpu_pool", None)
     made = itertools.islice(((group, each) for group in jobs for experiment in group.experiments
-                             for each in recipe_sessions(session, experiment.overrides, experiment.matrix)),
+                             for each in recipe_sessions(session, experiment.overrides, experiment.matrix,
+                                                         experiment.selection_rules)),
                             _CHECKED_AT_MOST)
     needed, found = 0, {}
     for group, each in made:
@@ -662,7 +664,8 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             fresh_env: bool = False, cancellation: Cancellation | None = None,
                             override_entries: Sequence[Mapping] = (), fetch_here: bool = True,
                             after: Sequence[str] = (), engine_options: Sequence[str] = (),
-                            analysed: Analysed | None = None, vary: Sequence[Mapping] = ()):
+                            analysed: Analysed | None = None, vary: Sequence[Mapping] = (),
+                            selection_rules: Mapping | None = None):
     """A session file as a mission of one experiment, built from its
     repository's project file: (CompiledMission, host profile).
     `override_entries`: overrides as a recipe holds them, after
@@ -674,7 +677,8 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     analysis is a launch of it), with one experiment per checkpoint
     `analysed`'s recipes choose in place of the one experiment. `vary`:
     values to vary, as a recipe holds them: an experiment per combination
-    of them (of each checkpoint analysed)."""
+    of them (of each checkpoint analysed), or of those its `selection_rules`
+    (a recipe's) select."""
     from naavik.config_files.campaigns import refuse_crossing_campaigns
     from naavik.launcher.compile.compiler import compile_plan
     from naavik.launcher.config.schema import PROJECT_FILE
@@ -694,7 +698,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         raise HpcError(refused)
     manifest = _session_mission(relative, project, overrides=overrides, note=note, gpus=gpus, walltime=walltime,
                                 override_entries=override_entries, after=after, engine_options=engine_options,
-                                analysed=analysed, vary=vary)
+                                analysed=analysed, vary=vary, selection_rules=selection_rules)
     label = f"{SESSION_LAUNCH_LABEL}{relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
@@ -771,17 +775,20 @@ def prepare_session_launch(session_file: Path, selection: HostSelection, *, fact
                            note: str | None = None, gpus: int | None = None,
                            walltime: str | None = None, fresh_env: bool = False,
                            fetch_here: bool = True, engine_options: Sequence[str] = (),
-                           analysed: Analysed | None = None, vary: Sequence[Mapping] = ()) -> LaunchPlan:
+                           analysed: Analysed | None = None, vary: Sequence[Mapping] = (),
+                           selection_rules: Mapping | None = None) -> LaunchPlan:
     """What launching a session file (with `override_entries`, as a recipe
     holds them) as a mission of one experiment (`analysed`: an analysis
     session file, of one per checkpoint it analyses; `vary`: of one per
-    combination of the values varied, as a recipe holds them) would do:
+    combination of the values varied, as a recipe holds them, that
+    `selection_rules`, a recipe's, selects) would do:
     compiled with every check, nothing staged (`compile_session_mission`)."""
     def prepare(report: Reporter) -> LaunchPlan:
         mission, profile = compile_session_mission(
             session_file, selection, facts_for=facts_for, report=report, note=note, gpus=gpus,
             walltime=walltime, fresh_env=fresh_env, override_entries=override_entries,
-            fetch_here=fetch_here, engine_options=engine_options, analysed=analysed, vary=vary)
+            fetch_here=fetch_here, engine_options=engine_options, analysed=analysed, vary=vary,
+            selection_rules=selection_rules)
         return LaunchPlan(mission, profile, again=prepare)
 
     return prepare(report)
@@ -828,6 +835,39 @@ launch_session = launch_prepared
 
 
 @dataclass(frozen=True)
+class RecipeExperiments:
+    """How many experiments a recipe of a mission file makes, read from the
+    file alone (`recipe_experiments`)."""
+
+    #: The combinations of its `vary` values (1: it varies nothing), and how many run (`selection_rules`).
+    combinations: int
+    combinations_run: int
+    #: Those of every session file it runs; None: an experiment per checkpoint it takes (`from_mission`),
+    #: which only compiling it knows.
+    experiments: int | None
+
+
+def recipe_experiments(mission: Mapping) -> dict[str, tuple[RecipeExperiments, ...]]:
+    """How many experiments each recipe of each job of the mapping `mission`
+    makes, in the recipes' order. What cannot be read is left out (an entry
+    of `recipes` that is no mapping) or counted as not there (a `vary` row):
+    compiling says why."""
+    from naavik.launcher.config.selection_rules import vary_combinations
+
+    def of(recipe: Mapping) -> RecipeExperiments:
+        found = vary_combinations(recipe.get("vary"), recipe.get("selection_rules"), most=0)
+        files = recipe.get("config_files")
+        several = len(files) if isinstance(files, list) and files else 1
+        return RecipeExperiments(found.total, found.running,
+                                 None if recipe.get("from_mission") is not None else found.running * several)
+
+    jobs = mission.get("jobs")
+    return {str(name): tuple(of(recipe) for recipe in listed if isinstance(recipe, Mapping))
+            for name, job in (jobs.items() if isinstance(jobs, Mapping) else ())
+            for listed in [job.get("recipes") if isinstance(job, Mapping) else None] if isinstance(listed, list)}
+
+
+@dataclass(frozen=True)
 class MissionFileView:
     """A mission file as the control room shows it: a regular one (a file of
     the repository whose top lists `jobs`) as written, or one generated from a
@@ -848,6 +888,11 @@ class MissionFileView:
     version: str | None
     #: The session file it is generated from; None: a regular mission file.
     generated_from: str | None = None
+
+    @property
+    def recipe_experiments(self) -> dict[str, tuple[RecipeExperiments, ...]]:
+        """How many experiments each recipe makes, by its job (`recipe_experiments`)."""
+        return recipe_experiments(self.mission)
 
 
 def mission_file_view(repository_root: Path, file: Path, *, graph=None) -> MissionFileView:
@@ -919,14 +964,16 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
     the repository at `repository_root`): a new file, or the existing
     mission file whose content's hash is `expected_sha256` (as read),
     changed only where it differs, its comments kept
-    (`writing.write_mapping`). A draft may have problems (preview says
-    them); it must list `jobs`. Never commits. `history`: how the save is
+    (`writing.write_mapping`; a selection rule's number as its `vary` row has
+    it, `1.0` or `1`, a draft edited in a browser having one kind). A draft
+    may have problems (preview says them); it must list `jobs`. Never commits. `history`: how the save is
     recorded in the repository's mission file history
     (`config_files.versions.recording`; None: not recorded). Returns the
     content's sha256."""
     from naavik.config_files import versions, writing
     from naavik.config_files import read_yaml
     from naavik.launcher.config.config_file_kinds import is_mission_mapping
+    from naavik.launcher.config.selection_rules import with_rule_values_as_varied
     from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
 
     target = Path(repository_root, path)
@@ -944,7 +991,8 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
     target.parent.mkdir(parents=True, exist_ok=True)
     with versions.recording(repository_root, versions.MISSION_FILES, [str(target)], history,
                             summary=f"edited {path}" if target.exists() else f"new mission {path}"):
-        return writing.write_mapping(target, mission, expected_sha256=expected_sha256)
+        return writing.write_mapping(target, mission, expected_sha256=expected_sha256,
+                                     numbers_as=with_rule_values_as_varied)
 
 
 @dataclass(frozen=True)

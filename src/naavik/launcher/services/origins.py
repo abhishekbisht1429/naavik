@@ -22,6 +22,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from naavik.config_files.values import equal_by_type
+
 #: The kinds of origin (`Origin.kind`).
 SESSION, INCLUDE, OVERRIDE, VARY, CHECKPOINT, LAUNCH = "session", "include", "override", "vary", "checkpoint", "launch"
 #: A setting the session leaves out, its default filled in (`config.config_comparison`).
@@ -97,7 +99,7 @@ def attributed(session: dict, resolved, recipe, at: str, session_file: str, miss
         if written is None:
             base = resolved.origins.get(leaf)
             as_written = _at(resolved.session, leaf)
-            if base is not None and base.kind == "base" and _same(as_written, value):
+            if base is not None and base.kind == "base" and equal_by_type(as_written, value):
                 written = Origin(SESSION if base.file == session_file else INCLUDE, base.file)
             elif base is not None and base.kind == "base" and isinstance(as_written, str) and "${" in as_written:
                 written = Origin(LAUNCH, base.file, as_written=as_written)
@@ -131,11 +133,6 @@ def _at(value: Any, place: Place) -> Any:
         else:
             return _ABSENT
     return value
-
-
-def _same(left: Any, right: Any) -> bool:
-    """Equal and of one type (1 is not True, nor 1.0), as receipts tell values apart."""
-    return type(left) is type(right) and left == right
 
 
 # -- what a receipt keeps of them --------------------------------------------------------------
