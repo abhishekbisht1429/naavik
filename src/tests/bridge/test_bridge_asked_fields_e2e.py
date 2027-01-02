@@ -1,5 +1,5 @@
-"""In a browser: a mapping, a list and a choice a session file leaves to its launch are given in their own fields, in the
-mission builder and in the launch box, and the run is given them."""
+"""In a browser: a mapping (of one class, of one of two, of any keys), a list and a choice a session file leaves to its
+launch are given in their own fields, in the mission builder and in the launch box, and the run is given them."""
 
 from __future__ import annotations
 
@@ -25,9 +25,11 @@ def test_asked_mappings_lists_and_choices_are_given_in_their_fields(tmp_path, he
     shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     root = project(tmp_path)
-    add_headed(root, head=ASK_AT_LAUNCH, sizes=ASK_AT_LAUNCH, kind=ASK_AT_LAUNCH)
+    add_headed(root, head=ASK_AT_LAUNCH, sizes=ASK_AT_LAUNCH, kind=ASK_AT_LAUNCH,
+               shape=ASK_AT_LAUNCH, extra=ASK_AT_LAUNCH)
     run_flows(root, "asked-fields.spec.ts", SESSION_FILE=BASE)
 
     [launched] = (tmp_path / "here" / "batches").rglob("run/*/000/config.yaml")
     given = yaml.safe_load(launched.read_text())["sessions"][0]["resources"]["headed"]
-    assert given == {"head": {"width": 8}, "sizes": [4, 5], "kind": "wide"}
+    assert given == {"head": {"width": 8}, "sizes": [4, 5], "kind": "wide", "shape": {"radius": 2.5},
+                     "extra": {"depth": [1, 2]}}

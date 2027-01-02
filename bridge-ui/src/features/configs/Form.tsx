@@ -58,6 +58,7 @@ import {
   TAGS,
   suggestionsOf,
   tagOf,
+  takesAnyKey,
   withOverrides,
   yamlOf,
 } from "./session";
@@ -207,7 +208,8 @@ function Ask({ props, path }: { props: FormProps; path: Path }) {
 
 /** Whether a mapping or list at `path` can be left to the launch: a setting of a component, not the component itself
  * nor what the session is made of. */
-const isSetting = (props: FormProps, path: Path) => (componentAt(props.components, path)?.inside.length ?? 0) > 0;
+const isSetting = (props: FormProps, path: Path) =>
+  !props.standalone && (componentAt(props.components, path)?.inside.length ?? 0) > 0;
 
 /** Whether the value at `path`, written as `node`, is left to the launch. */
 function askedAt(props: FormProps, path: Path, node: ConfigNode | undefined): boolean {
@@ -771,7 +773,10 @@ function FieldOfKind({ props, path, node, bare = false, switched = false }: Fiel
   }
   if (node.kind === "scalar") return <ScalarField props={props} path={path} scalar={node} bare={bare} onYaml={() => setYamlAt(address)} />;
   if (node.kind === "list") return <YamlField props={props} path={path} node={node} bare={bare} />;
-  return bare ? <Fields props={props} path={path} node={node} /> : <Section props={props} path={path} node={node} />;
+  return bare ? <Fields props={props} path={path} node={node} /> : (
+    <Section props={props} path={path} node={node}
+      onYaml={props.standalone || isSetting(props, path) ? () => setYamlAt(address) : undefined} />
+  );
 }
 
 /** A field the schema has and `node` does not set, shown as a field: its
@@ -923,8 +928,9 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
 /** Add a named entry to an open mapping, such as optimizer.kwargs. */
 function AdditionalField({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
   const schema = schemaFor(props, path);
-  if (!schema?.additionalProperties && !schema?.["x-naavik-untyped"]) return null;
-  return <AdditionalFieldControls props={props} path={path} node={node} schema={schema} />;
+  // A setting nothing is known of may have any key; what is no setting (the session's own parts) takes none here.
+  const open = schema ? takesAnyKey(schema) : props.standalone || isSetting(props, path);
+  return open ? <AdditionalFieldControls props={props} path={path} node={node} schema={schema ?? {}} /> : null;
 }
 
 function AdditionalFieldControls({ props, path, node, schema }: {
@@ -970,7 +976,11 @@ function AdditionalFieldControls({ props, path, node, schema }: {
   );
 }
 
-function Section({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
+function Section({ props, path, node, onYaml }: {
+  props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" };
+  /** Edit it as YAML instead. */
+  onYaml?: () => void;
+}) {
   const [open, setOpen] = useState(true);
   return (
     <Paper withBorder p="xs">
@@ -979,6 +989,7 @@ function Section({ props, path, node }: { props: FormProps; path: Path; node: Co
           {open ? "▾" : "▸"} {String(path[path.length - 1])}
         </Anchor>
         <Group gap={2} wrap="nowrap">
+          {onYaml && <Button size="compact-xs" variant="subtle" aria-label={`Edit ${addressOf(path)} as YAML`} onClick={onYaml}>YAML</Button>}
           {!props.standalone && (
             <Anchor component="button" size="xs" onClick={() => props.onSelect(path)}>
               open
@@ -996,8 +1007,17 @@ function Section({ props, path, node }: { props: FormProps; path: Path; node: Co
 }
 
 function Fields({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
+  const schema = schemaFor(props, path);
+  const closed = schema?.additionalProperties === false && Object.keys(schema.properties ?? {}).length === 0;
+  const variants = schema?.variants?.filter((keys) => keys.length > 0) ?? [];
   return (
     <Stack gap="sm" mt="xs">
+      {closed && node.entries.length === 0 && <Text size="xs" c="dimmed">It takes no settings.</Text>}
+      {variants.length > 1 && (
+        <Text size="xs" c="dimmed" role="note">
+          It takes one of these sets of settings: {variants.map((keys) => keys.join(", ")).join("; or ")}. Once what is given fits only one, only its settings are offered.
+        </Text>
+      )}
       {node.entries.map((entry) => (
         <Field key={entry.key} props={props} path={[...path, entry.key]} node={entry.node} />
       ))}

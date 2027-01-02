@@ -27,12 +27,22 @@ class Head(TypedDict):
     bias: NotRequired[bool]
 
 
+class Line(TypedDict):
+    length: int
+
+
+class Circle(TypedDict):
+    radius: float
+
+
 @dataclass(frozen=True)
 class HeadedConfig:
     head: Annotated[Head | None, Description("The last layers.")] = None
     sizes: list[int] | None = None
     kind: Literal["narrow", "wide"] = "narrow"
     other: Head | None = None
+    shape: Line | Circle | None = None
+    extra: dict | None = None
 
 
 @resource("headed")
@@ -99,3 +109,13 @@ def test_an_argument_of_a_named_class_is_what_that_class_says(asking, bridge):  
     schemas = {tuple(place["at"]): place["field_schema"] for place in listed}
     assert schemas[("optimizer", "optimizer", "kwargs", "lr")]["type"] == "number"
     assert "betas" in schemas[("optimizer", "optimizer", "kwargs")]["properties"]
+
+
+def test_a_key_of_one_of_several_classes_is_what_the_class_that_has_it_says(bridge):  # noqa: F811
+    api, root = bridge
+    add_headed(root, shape={"radius": 2.5}, extra={"any": 1})
+    listed = api.get(f"/api/v1/session-addresses/{BASE}").json()["places"]
+    schemas = {tuple(place["at"][-2:]): place["field_schema"] for place in listed if "headed" in place["at"]}
+    assert schemas[("shape", "radius")] == {"type": "number"}
+    assert "length" in str(schemas[("headed", "shape")]) and "radius" in str(schemas[("headed", "shape")])
+    assert schemas[("extra", "any")] is None

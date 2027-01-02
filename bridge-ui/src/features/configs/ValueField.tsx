@@ -99,6 +99,7 @@ function ValueFields({ label, name, schema, value, onValue }: FieldOf<unknown> &
         : <OneField session={session} base={entered.base} baseFile="" components={[]} catalog={NO_CATALOG} problems={problems}
             overrides={entered.overrides} selected={[key]} root={[]} rootSchema={root} standalone onSelect={() => {}}
             onOverride={(override) => give({ ...entered, overrides: withOverride(entered.overrides, override) })} onReset={() => {}} />}
+      {isEmpty(value) && <Text size="xs" c="orange">Nothing is set in it: it is given as an empty section.</Text>}
       <Group gap={6}>
         {value === undefined && list && nodeAt(session, [key]) === undefined
           && <Button size="compact-xs" variant="default" tt="none" onClick={() => start([])}>An empty list</Button>}
@@ -110,6 +111,7 @@ function ValueFields({ label, name, schema, value, onValue }: FieldOf<unknown> &
 }
 
 const NO_CATALOG: Catalog = { components: new Map(), roles: [], schemaOf: () => undefined, sessionConfigOf: () => undefined };
+const isEmpty = (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
 const schemaIsList = ({ schema }: Kind) => schema?.type === "array";
 
 /** `base` with what was entered, and what of it cannot be read yet: YAML half typed (left out), a number that is none. */

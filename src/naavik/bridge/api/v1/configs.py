@@ -373,9 +373,14 @@ def _schema_at(root: dict | None, path: tuple, entry: Any) -> dict | None:
             return (root.get("$defs") or {}).get(reference.removeprefix("#/$defs/"))
         return node
 
+    def of_key(mapping: dict, key) -> dict | None:
+        of_any = mapping.get("additionalProperties")
+        return (mapping.get("properties") or {}).get(key) or (of_any if isinstance(of_any, dict) else None)
+
     node = root
     for depth, segment in enumerate(path):
         node = followed(node)
+        kinds = []
         if isinstance(node, dict):
             kinds = [kind for kind in map(followed, node.get("anyOf") or ()) if kind != {"type": "null"}]
             node = kinds[0] if len(kinds) == 1 else node
@@ -384,8 +389,10 @@ def _schema_at(root: dict | None, path: tuple, entry: Any) -> dict | None:
         if isinstance(segment, int):
             node = node.get("items")
             continue
-        of_any = node.get("additionalProperties")
-        node = (node.get("properties") or {}).get(segment) or (of_any if isinstance(of_any, dict) else None)
+        # One of several mappings: what each that has the key says of it, when they say the same.
+        held = [of_key(kind, segment) for kind in (kinds if len(kinds) > 1 else [node]) if isinstance(kind, dict)]
+        held = [field for field in held if field is not None]
+        node = held[0] if held and all(field == held[0] for field in held) else None
         classes = node.get(CLASS_ARGUMENTS_KEYWORD) if isinstance(node, dict) else None
         if classes:
             named = _inside(entry, (*path[:depth], classes["named_by"]))

@@ -232,6 +232,8 @@ export interface Schema {
   /** Of a mapping of a class's constructor arguments: each class's arguments, and the sibling key naming
    * the class. */
   "x-naavik-class-arguments"?: { named_by: string; classes: Record<string, Schema> };
+  /** Set here, never exported: this is several mappings a value may be as one (`asOneMapping`), the keys of each. */
+  variants?: string[][];
 }
 
 function resolved(schema: Schema | undefined, root: Schema): Schema | undefined {
@@ -258,21 +260,93 @@ function kindsOf(node: ConfigNode): Set<string> {
   return new Set(({ str: ["string"], int: ["integer", "number"], float: ["number"], bool: ["boolean"], null: [] } as Record<string, string[]>)[node.tag] ?? []);
 }
 
+/** What a union may be, its references followed, null left out; none when it is no union. */
+function optionsOf(schema: Schema | undefined, root: Schema): Schema[] {
+  return (schema?.anyOf ?? schema?.oneOf ?? []).map((option) => resolved(option, root))
+    .filter((option): option is Schema => option !== undefined && option.type !== "null");
+}
+
+const isMappingOnly = (option: Schema, root: Schema) => {
+  const types = schemaTypes(option, root);
+  return types.size === 1 && types.has("object");
+};
+
+/** Whether a mapping takes keys its schema does not name: it says so, or says nothing of its keys at all (`dict`). */
+export function takesAnyKey(schema: Schema | undefined): boolean {
+  if (!schema) return false;
+  if (schema.additionalProperties !== undefined) return schema.additionalProperties !== false;
+  const types = schemaTypes(schema);
+  return Boolean(schema["x-naavik-untyped"]) || (!schema.properties && types.size === 1 && types.has("object"));
+}
+
+/** Whether what `node` holds can be a mapping of `option`: it has every key, and allows every choice written. */
+function fits(option: Schema, node: ConfigNode | undefined, root: Schema): boolean {
+  if (node?.kind !== "mapping") return true;
+  return node.entries.every(({ key, node: value }) => {
+    const field = withoutNull(option.properties?.[key], root);
+    if (!field) return takesAnyKey(option);
+    const choices = choicesOf(field);
+    if (!choices || value.kind !== "scalar" || value.tag === "null" || isAsked(value.text, value.tag)) return true;
+    return choices.some((choice) => scalarOf(choice)?.text === value.text);
+  });
+}
+
+/** A key that several mappings have, as the one field it is in all of them: any choice of any, else any of its kinds. */
+function asOneField(fields: Schema[]): Schema {
+  const different = [...new Map(fields.map((field) => [JSON.stringify(field), field])).values()];
+  if (different.length === 1) return different[0]!;
+  const description = different.find((field) => field.description)?.description;
+  const said = description ? { description } : {};
+  if (different.every((field) => field.enum)) return { ...said, enum: [...new Set(different.flatMap((field) => field.enum!))] };
+  return { ...said, anyOf: different.flatMap((field) => field.anyOf ?? [field]) };
+}
+
+/** The mappings a value may be (`ConfigA | ConfigB`) as one: those of them that fit what `node` holds (all, when none
+ * does). Several left: the keys of each, a key not in all of them neither required nor with a default. */
+function asOneMapping(mappings: Schema[], node: ConfigNode | undefined, root: Schema): Schema {
+  const fitting = mappings.filter((option) => fits(option, node, root));
+  const left = fitting.length ? fitting : mappings;
+  if (left.length === 1) return left[0]!;
+  const keys = [...new Set(left.flatMap((option) => Object.keys(option.properties ?? {})))];
+  const open = left.find(takesAnyKey);
+  return {
+    type: "object",
+    properties: Object.fromEntries(keys.map((key) => {
+      const fields = left.flatMap((option) => option.properties?.[key] ?? []);
+      const { default: _default, ...field } = asOneField(fields);
+      return [key, fields.length === left.length ? asOneField(fields) : field];
+    })),
+    required: keys.filter((key) => left.every((option) => option.required?.includes(key))),
+    additionalProperties: open ? open.additionalProperties ?? true : false,
+    variants: left.map((option) => Object.keys(option.properties ?? {})),
+  };
+}
+
+/** `options` with the mappings among them as one (`asOneMapping`, where the first of them is). */
+function withOneMapping(options: Schema[], root: Schema, node?: ConfigNode): Schema[] {
+  const mappings = options.filter((option) => isMappingOnly(option, root));
+  if (mappings.length < 2) return options;
+  const one = asOneMapping(mappings, node, root);
+  return options.flatMap((option) => (option === mappings[0] ? [one] : mappings.includes(option) ? [] : [option]));
+}
+
 /** The alternatives of a union of values of different kinds (`str | list[str]`, `bool | {...}`), null
  * left out; none for a single kind (a choice among values of one type stays one field). */
 export function alternativesOf(schema: Schema | undefined, root: Schema): Schema[] {
-  const options = (schema?.anyOf ?? schema?.oneOf ?? []).map((option) => resolved(option, root))
-    .filter((option): option is Schema => option !== undefined && option.type !== "null");
+  const options = withOneMapping(optionsOf(schema, root), root);
   const kinds = new Set(options.map((option) => [...schemaTypes(option, root)].sort().join("|")));
   return kinds.size > 1 ? options : [];
 }
 
-/** Of a union of values of different kinds, the alternative the value `node` has (its description and
- * default the union's); anything else, or no value, as it is. */
+/** Of a union, the alternative of the kind the value `node` has (its description and default the union's): of
+ * several mappings, those its keys fit as one. Anything else, or no value, as it is. */
 export function alternativeFor(schema: Schema | undefined, root: Schema, node: ConfigNode | undefined): Schema | undefined {
   if (!node) return schema;
   const kinds = kindsOf(node);
-  const chosen = alternativesOf(schema, root).find((option) => [...schemaTypes(option, root)].some((kind) => kinds.has(kind)));
+  const written = optionsOf(schema, root);
+  const options = withOneMapping(written, root, node);
+  const chosen = options.length < written.length || alternativesOf(schema, root).length
+    ? options.find((option) => [...schemaTypes(option, root)].some((kind) => kinds.has(kind))) : undefined;
   return chosen ? { ...chosen, default: schema?.default ?? chosen.default, description: schema?.description ?? chosen.description } : schema;
 }
 

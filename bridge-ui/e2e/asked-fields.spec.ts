@@ -15,6 +15,19 @@ async function giveWidth(given: Locator, width: string) {
   await given.getByRole("textbox", { name: "head.width" }).press("Enter");
 }
 
+async function giveShapeAndExtra(shape: Locator, extra: Locator) {
+  await shape.getByRole("button", { name: "Add fields for shape" }).click();
+  await expect(shape.getByText(/one of these sets of settings: length; or radius/)).toBeVisible();
+  await shape.getByRole("button", { name: "+ radius" }).click();
+  await shape.getByRole("textbox", { name: "shape.radius" }).fill("2.5");
+  await shape.getByRole("textbox", { name: "shape.radius" }).press("Enter");
+  await expect(shape.getByText(/length/)).toHaveCount(0);
+  await extra.getByRole("button", { name: "Add fields for extra" }).click();
+  await extra.getByRole("textbox", { name: "New key in extra", exact: true }).fill("depth");
+  await extra.getByRole("textbox", { name: "Value for new key in extra" }).fill("[1, 2]");
+  await extra.getByRole("button", { name: "Add", exact: true }).click();
+}
+
 test("the builder gives an asked mapping in its fields, writes nothing before, and varies it value by value", async ({ page }) => {
   await page.goto(address);
   await expect(page).toHaveURL(/:\d+\/$/);
@@ -38,10 +51,15 @@ test("the builder gives an asked mapping in its fields, writes nothing before, a
   await asked.getByRole("button", { name: "Override headed: kind in recipe 1" }).click();
   await page.getByRole("combobox", { name: /^Override 2 of recipe 1 .*: value$/ }).click();
   await page.getByRole("option", { name: "wide" }).click();
+  for (const key of ["shape", "extra"]) await asked.getByRole("button", { name: `Override headed: ${key} in recipe 1` }).click();
+  const shape = page.getByRole("group", { name: /^Override 3 of recipe 1 .*: value$/ });
+  await giveShapeAndExtra(shape, page.getByRole("group", { name: /^Override 4 of recipe 1 .*: value$/ }));
   await expect(asked).toHaveCount(0);
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("base/001", { timeout: 60_000 });
   await head.scrollIntoViewIfNeeded();
   await shot(page, "mission");
+  await shape.scrollIntoViewIfNeeded();
+  await shot(page, "sections");
 });
 
 test("the session's form says each is asked, and the launch box gives them in their fields", async ({ page }) => {
@@ -51,7 +69,7 @@ test("the session's form says each is asked, and the launch box gives them in th
   await page.goto(new URL(`/sessions/${session}`, address).toString());
   await page.getByLabel("Open headed", { exact: true }).click({ timeout: 30_000 });
   const card = page.getByRole("dialog");
-  for (const key of ["head", "sizes", "kind"])
+  for (const key of ["head", "sizes", "kind", "shape", "extra"])
     await expect(card.getByRole("note", { name: new RegExp(`headed\\.${key} is asked at launch`) })).toBeVisible();
   await expect(card.getByRole("button", { name: /^Give .*head here$/ })).toBeVisible();
   await expect(card.getByText("ask_at_launch")).toHaveCount(0);
@@ -71,6 +89,8 @@ test("the session's form says each is asked, and the launch box gives them in th
   }
   await asked.getByRole("combobox", { name: "resources.headed.kind" }).click();
   await page.getByRole("option", { name: "wide" }).click();
+  const field = (key: string) => asked.getByRole("group", { name: `resources.headed.${key}`, exact: true });
+  await giveShapeAndExtra(field("shape"), field("extra"));
   await shot(page, "launch");
   await preview.click();
   const launch = dialog.getByRole("button", { name: "Launch", exact: true });

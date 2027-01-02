@@ -369,7 +369,10 @@ for a value of any kind, not for a key or a component's name;
 The control room gives a value in the fields the session's form has for it,
 in the mission builder's rows and in the launch box: a mapping key by key, a
 list item by item, a choice picked, each value of a `vary` row of its own. A
-mapping or list asked as a whole is given whole. A row says nothing until its
+mapping that may be of several classes (`ConfigA | ConfigB`) offers the
+settings of all until what is given fits only one; one declared as a plain
+`dict` takes any key; any can be edited as YAML. A mapping or list asked as a
+whole is given whole. A row says nothing until its
 value is given (`null` is one only when it is chosen or typed), and the place
 counts as asked until then. Where no schema says what a value is, it is typed
 as YAML (`{width: 8}`, `[1, 2]`), and text that cannot be read is no value.
