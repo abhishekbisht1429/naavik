@@ -127,6 +127,11 @@ NEVER_RAN_STATES = frozenset({"not started", "refused"})
 NOT_KNOWN_STATES = frozenset({"unknown", "cancel failed"})
 
 
+#: Ends told by what is missing (its job is not in the queue, and no record says how it went): a record seen
+#: only later says more (`launch_states`, which asks once more before it takes one for the end).
+ENDS_WITHOUT_RECORD = frozenset({NO_RECORD, "cancelled"}) | NOT_KNOWN_STATES
+
+
 def ended_failing(state: str) -> bool:
     """Whether `state` (a task's, a step's or a run row's) is an end by failing (`FAILED_STATES`)."""
     return state.startswith("failed") or state in FAILED_STATES

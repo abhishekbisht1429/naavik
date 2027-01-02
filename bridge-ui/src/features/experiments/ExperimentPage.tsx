@@ -19,7 +19,7 @@ import { TitledSection } from "../../ui/TitledSection";
 import { hasExperimentError } from "../launches/phases";
 import { isActive, RESUMABLE_STATES } from "../launches/status";
 import { OperationAction } from "../operations/OperationAction";
-import { REFRESH_MS } from "../launches/LaunchesPage";
+import { REFRESH_MS } from "../launches/launchStates";
 import { foldLive, LIVE_TYPES, metricsByIteration, NOT_LIVE } from "./live";
 import { LivePanel, LiveStages, LiveStanding } from "./LivePanel";
 import { AttemptsPanel, DataPanel, LogPanel, MetricsPanel, type MetricsShown, RecordPanel } from "./panels";

@@ -317,7 +317,7 @@ made from that are no longer in the repository; and, under **New from a
 session file**, its session files. The **All launches** window (on the right
 edge) and page (`/launches`) list every launch. Each launch shows at once as
 last observed (see `--live` below); while a launches view is open (these,
-a campaign's **Launches** tab, a mission's launches, or a graph with launches:
+a campaign's **Launches** tab, a mission's page, or a graph with launches:
 Home's, the map, a page's own), the bridge asks every
 host at once about its launches that are not final, every 10 seconds (a host
 that cannot be read: after 1, 2, 5, then every 10 minutes), and each launch is
@@ -389,6 +389,9 @@ leaves the editor.
 a mission file (the **Missions** page, `/missions`, or a campaign's
 **Missions** tab, each file with how many launches it has and its newest)
 shows its page, `/missions/PATH`, where nothing is compiled until asked.
+While it is open it follows its launches as the launches views do: its
+overview is read again when one of them is launched, resumed or stands
+otherwise, and every minute while a run goes on (its scores).
 It is one page: its overview (below), with the list of its launches folded
 under **Mission history**, then its **Mission summary**. **New launch**, in
 the header, brings the summary into view, as the ring's middle does. An
@@ -1713,7 +1716,11 @@ not, at most every ten minutes to say it was seen again): that is the launch's
 **observed state**. A launch whose observed state is **final** (every
 experiment has ended, none is queued, for every job the receipt has) is not
 asked about again, and is shown as last observed; a `resume` or `extend`
-adds jobs, so the launch is asked about again. A host that cannot be read
+adds jobs, so the launch is asked about again. A run stopped (interrupted,
+cancelled) leaves the queue a little before its record is seen: one that was
+in the queue and is then said to have `ended without a record` is asked about
+again until its host says the same a minute later, and only then is it final
+(one seen so more than seven days ago is left as it is). A host that cannot be read
 leaves the last observed state shown, with when it was observed and why it
 is not known now: `running: 2 running (as observed at 2026-10-15 09:40; now
 cannot read bigred200: ...)`.

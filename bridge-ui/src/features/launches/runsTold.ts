@@ -15,6 +15,7 @@ import { useRemembered } from "../../ui/kept";
 import {
   checkpointNames, type CheckpointSource, launchesFile, launchNumbers, type Overview, type OverviewAsked, overviewQuery,
 } from "../comparisons/overview/overview";
+import { goesOn } from "../comparisons/overview/runStates";
 import { type TreeRuns, valueCounts } from "./experimentTree";
 import { type RunScores, runScores } from "./runScores";
 import { comparedLevels, type OtherLevel } from "./treeColumns";
@@ -188,6 +189,3 @@ export function useRunsTold(made: TreeRuns, { scored = false, file = null }: { s
     } : null,
   };
 }
-
-/** Whether a run may yet write more to score it by. */
-const goesOn = (experiment: Pick<Overview["experiments"][number], "state">) => experiment.state === "running" || experiment.state === "queued";

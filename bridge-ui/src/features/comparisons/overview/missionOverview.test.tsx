@@ -2,12 +2,12 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { bridgeClient } from "../../../api/client";
 import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
-import { fakeBridge, json, liveEventStream } from "../../../api/testing";
+import { event, fakeBridge, json, liveEventStream, message } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
 import { rememberedBefore } from "../../../ui/kept";
 import { BEST_COLOUR, litColour } from "./overview";
@@ -1028,4 +1028,77 @@ test("the best says the configurations it is not clearly better than, and each o
   await waitFor(() => expect(selected.getByLabelText("Its rivals").textContent).toBe(" · not clearly worse than the best"));
   fireEvent.click(ring.getByRole("button", { name: /^A0 / }));
   await waitFor(() => expect(selected.queryByLabelText("Its rivals")).toBeNull());
+});
+
+describe("the overview of a mission page left open", () => {
+  /** The page with its launches' list folded, its newest launch and every run standing as `now` says. */
+  async function opened(now: { state: string; run: string; launches?: string[] }) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const stream = liveEventStream();
+    const bridge = fakeBridge((url) => {
+      if (url.pathname === "/api/v1/meta") return json(META);
+      if (url.pathname === `/api/v1/mission-files/${PATH}`) return json(FILE);
+      if (url.pathname === "/api/v1/launch-states/events") return stream.response;
+      if (url.pathname === "/api/v1/campaigns") return json([]);
+      if (url.pathname === "/api/v1/missions/overview") {
+        const answer = overviewAnswer();
+        return json({ ...answer, experiments: answer.experiments.map((each) => ({ ...each, state: now.run })) });
+      }
+      if (url.pathname === "/api/v1/missions") {
+        return json({ items: (now.launches ?? [SECOND, FIRST]).map((id) => ({ ...launch(id, "2026-12-05T09:00:00Z"), state: now.state })),
+          next_cursor: null, unreachable_hosts: [], warnings: [] });
+      }
+      return undefined;
+    });
+    const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/${PATH}`] }) });
+    render(
+      <MantineProvider env="test">
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+            <RouterProvider router={router} />
+          </BridgeProvider>
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+    await screen.findByLabelText("The mission in short");
+    expect(screen.getByRole("button", { name: /show the list/ }).getAttribute("aria-expanded")).toBe("false");
+    let answers = 0;
+    const hostAnswers = async () => {
+      answers += 1;
+      stream.send(message("events", `c${answers}`, { events: [event("launch.states_observed", answers, { host: "cluster", missions: [SECOND], problem: null })], reset: false }));
+      await vi.advanceTimersByTimeAsync(1_000);
+    };
+    return { times: () => overviewAsked(bridge.asked).length, hostAnswers };
+  }
+  afterEach(() => { vi.useRealTimers(); });
+
+  test("says how its runs stand as their host answers, and reads the overview again only when that changed", async () => {
+    const now = { state: "running", run: "running" };
+    const { times, hostAnswers } = await opened(now);
+    const line = () => screen.getByRole("button", { name: /show the list/ }).textContent;
+    expect(line()).toContain("running");
+    for (let round = 0; round < 3; round += 1) await hostAnswers();
+    expect(times()).toBe(1);
+
+    Object.assign(now, { state: "interrupted", run: "stopped" });
+    await hostAnswers();
+    await waitFor(() => expect(line()).toContain("stopped"));
+    expect(line()).not.toContain("running");
+    expect(times()).toBe(2);
+    // Nothing goes on any more: it is not read again by itself.
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(times()).toBe(2);
+  });
+
+  test("reads it again once a minute while a run goes on (its scores grow), and when another launch is made", async () => {
+    const now = { state: "running", run: "running", launches: [FIRST] };
+    const { times } = await opened(now);
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(times()).toBe(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(times()).toBe(2);
+    now.launches = [SECOND, FIRST];
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(times()).toBe(3);
+  });
 });

@@ -7,6 +7,9 @@ import { stateLabel, stateTone } from "../../../ui/StateBadge";
 /** The overview's states of a run (`comparison.overview.run_state`). */
 export type RunState = "finished" | "running" | "queued" | "stopped" | "failed";
 
+/** Whether a run goes on, or is to: what is told of it may change by itself. */
+export const goesOn = (run: { state?: string | null }): boolean => run.state === "running" || run.state === "queued";
+
 /** In the order they are told: what is going on first, what is done last. */
 export const RUN_STATES: readonly RunState[] = ["running", "queued", "stopped", "failed", "finished"];
 

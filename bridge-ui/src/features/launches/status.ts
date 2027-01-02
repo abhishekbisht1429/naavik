@@ -3,7 +3,7 @@
 
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { REFRESH_MS } from "./LaunchesPage";
+import { REFRESH_MS } from "./launchStates";
 
 type Experiment = Model<"ExperimentState">;
 
@@ -31,8 +31,9 @@ export function launching(mission: Model<"Mission">): boolean {
   return LAUNCHING_STATES.has(mission.state ?? "");
 }
 
-/** A mission's status, read again while it may be launching or any of its
- * experiments or steps is active: one query, shared by its page and by its notifications. */
+/** A mission's status, read again while it may be launching, any of its
+ * experiments or steps is active, or an end is still to be settled (a run that
+ * stopped is asked about again before "ended without a record" is its end): one query, shared by its page and by its notifications. */
 export function useMissionStatus(mission: string, setupStages = false) {
   return useDomain(
     "/api/v1/missions/{mission}",
@@ -41,7 +42,8 @@ export function useMissionStatus(mission: string, setupStages = false) {
       refetchInterval: (query) => {
         const data = query.state.data;
         if (!data) return false;
-        const changing = launching(data.mission) || [...data.experiments, ...data.steps].some(isActive);
+        const changing = launching(data.mission) || [...data.experiments, ...data.steps].some(isActive)
+          || (data.experiments.length > 0 && !data.mission.state_is_final);
         return changing ? REFRESH_MS : false;
       },
     },

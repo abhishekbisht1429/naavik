@@ -15,7 +15,7 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { campaignOf } from "../campaigns/campaigns";
-import { MissionLaunches } from "../launches/MissionLaunches";
+import { MissionLaunches, useMissionLaunches } from "../launches/MissionLaunches";
 import { VersionTag } from "../launches/VersionHistory";
 import { HistoryButton } from "../configs/ConfigHistory";
 import { RenameFile } from "../configs/RenameFile";
@@ -148,9 +148,9 @@ function MissionDetails({ file, tab, at, onAt }: {
   file: Model<"MissionFileView">; tab?: MissionTab; at?: OverviewAt; onAt?: (at: OverviewAt) => void;
 }) {
   // Its overview once it has a launch (or an address names a part of it); never launched, its launches say so.
-  const launched = useDomain("/api/v1/missions", { params: { query: { launched_file: file.path, limit: 1 } } }, { refetchOnWindowFocus: false });
-  const overviewed = tab !== undefined || (launched.data?.items.length ?? 0) > 0;
-  const settled = overviewed || !launched.isPending;
+  const followed = useMissionLaunches(file.path);
+  const overviewed = tab !== undefined || followed.launches.items.length > 0;
+  const settled = overviewed || !followed.launches.isPending;
   const campaigns = useDomain("/api/v1/campaigns", {});
   const campaign = campaignOf(campaigns.data ?? [], file.path);
   const name = missionName(file.path, typeof file.mission.name === "string" ? file.mission.name : null);
@@ -165,7 +165,7 @@ function MissionDetails({ file, tab, at, onAt }: {
     if (tab === "file" && settled) toSummary();
   }, [tab, settled, toSummary]);
   const launches = (onHoverLaunch?: (launch: string | null) => void) => (
-    <MissionLaunches file={file.path} currentVersion={file.version ?? null} onHoverLaunch={onHoverLaunch} />
+    <MissionLaunches file={file.path} followed={followed} currentVersion={file.version ?? null} onHoverLaunch={onHoverLaunch} />
   );
   return (
     <Stack>
@@ -208,7 +208,7 @@ function MissionDetails({ file, tab, at, onAt }: {
       <OverviewGround>
       {!settled ? null : overviewed ? (
         <MissionOverview file={file.path} name={name} at={at} onAt={onAt}
-          launches={launches} launchesOpen={tab === "launches"} onGround />
+          standing={followed.standing} launches={launches} launchesOpen={tab === "launches"} onGround />
       ) : (
         <Panel title="Launches" more={LAUNCHES_ARE}><div className="mo-list">{launches()}</div></Panel>
       )}

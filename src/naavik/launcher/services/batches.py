@@ -633,12 +633,12 @@ def observe_host(host: Target, scheduler: str, views: list[BatchView], connect) 
             else:
                 view.rows = task_rows(receipt, found, live)
                 view.now = summarize(receipt, view.rows, view.launch)
-                view.state_is_final = launch_states.rows_are_final(view.rows)
         except Exception as error:  # one bad batch does not hide the others
             view.rows, view.now = None, None
             view.problem = f"cannot summarize: {type(error).__name__}: {error}"
         view.observed_at = datetime.now(timezone.utc).isoformat()
         _keep(view)
+        view.state_is_final = launch_states.now_final(view.receipt_path, receipt, view.rows)
     return True
 
 

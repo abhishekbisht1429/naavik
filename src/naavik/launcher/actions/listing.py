@@ -42,9 +42,11 @@ class MissionStatus:
     def mission(self):
         """The mission as a listing shows it (`services.batches.BatchView`)."""
         from naavik.launcher.services.batches import BatchView
+        from naavik.launcher.services.launch_states import now_final
 
         return BatchView(self.receipt, "local", rows=self.rows, launch=self.launch,
-                         receipt_path=str(self.receipt_path) if self.receipt_path else None)
+                         receipt_path=str(self.receipt_path) if self.receipt_path else None,
+                         state_is_final=now_final(self.receipt_path, self.receipt, self.rows))
 
     @property
     def kind(self) -> str | None:

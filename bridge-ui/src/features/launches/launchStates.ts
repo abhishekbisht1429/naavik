@@ -11,6 +11,9 @@ import type { ApiError } from "../../api/client";
 import type { Model } from "../../api/models";
 import { type StreamBatch, streamUrl } from "../../api/stream";
 
+/** How often what is shown of launches is read again while it may change. */
+export const REFRESH_MS = 10_000;
+
 type Mission = Model<"Mission">;
 
 /** What the observer said since the view opened: the launches whose hosts answered, how many

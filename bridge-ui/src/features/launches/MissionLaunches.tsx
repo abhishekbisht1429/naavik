@@ -11,8 +11,7 @@ import { ago, at } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
 import { UnifiedDiff } from "../../ui/UnifiedDiff";
 import { LaunchLink, LaunchState, ObservationProblem, statesText } from "./Launches";
-import { useLaunchObservation } from "./launchStates";
-import { REFRESH_MS } from "./LaunchesPage";
+import { type LaunchObservation, REFRESH_MS, useLaunchObservation } from "./launchStates";
 import { versionLabels, type VersionLabel } from "./versions";
 import { showsItsResults } from "./analysisResults";
 import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
@@ -118,13 +117,29 @@ export function FileComparison({ comparison }: { comparison: Comparison }) {
   );
 }
 
-export function MissionLaunches({ file, currentVersion, onHoverLaunch }: {
-  file: string; currentVersion: string | null;
+/** A mission's launches as its page follows them while it is shown: the list, read again every `REFRESH_MS` and as
+ * each host answers how its launches stand, and the observation that has the hosts asked. */
+export interface FollowedLaunches {
+  launches: ReturnType<typeof usePaged<"/api/v1/missions">>;
+  observation: LaunchObservation;
+  /** Says how its launches stand: another text once one is launched, resumed or seen to stand otherwise (null: not
+   * read yet). What is dear to read (the mission's overview) is read again when this changes. */
+  standing: string | null;
+}
+
+export function useMissionLaunches(file: string): FollowedLaunches {
+  const launches = usePaged("/api/v1/missions", { params: { query: { launched_file: file } } }, { refetchInterval: REFRESH_MS });
+  const observation = useLaunchObservation(() => launches.refetch());
+  const standing = launches.data
+    ? JSON.stringify(launches.items.map((row) => [row.mission, row.state, row.experiment_states, row.observed_at, row.attempts.length])) : null;
+  return { launches, observation, standing };
+}
+
+export function MissionLaunches({ file, followed: { launches, observation }, currentVersion, onHoverLaunch }: {
+  file: string; followed: FollowedLaunches; currentVersion: string | null;
   /** Told the launch whose row the pointer is on (null: none): the mission's overview lights it. */
   onHoverLaunch?: (launch: string | null) => void;
 }) {
-  const launches = usePaged("/api/v1/missions", { params: { query: { launched_file: file } } }, { refetchInterval: REFRESH_MS });
-  const observation = useLaunchObservation(() => launches.refetch());
   // Kept while the page is open: the list folded away and shown again has the launches picked, and what compares them.
   const [picked, setPicked] = useKept<string[]>(`missionLaunches:picked:${file}`, []);
   const [comparison, setComparison] = useKept<Comparison | null>(`missionLaunches:comparison:${file}`, null);

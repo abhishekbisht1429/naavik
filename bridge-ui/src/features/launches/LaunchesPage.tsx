@@ -1,6 +1,7 @@
 /** Every mission, newest first: launched from here, or (`all hosts`) found
  * on every host; those in progress (the bridge's `active`) again above
- * them; refreshed every 10 s while the page is in view. */
+ * them; refreshed every 10 s while the page is in view, and as each host
+ * answers how its launches stand (the bridge asks them while it is). */
 
 import { Alert, Button, Checkbox, Group, Select, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useState } from "react";
@@ -14,9 +15,9 @@ import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { StarToggle, TagBadges } from "../annotations/Annotations";
 import { AGES, type LaunchFilters } from "./filters";
+import { ObservationProblem } from "./Launches";
+import { REFRESH_MS, useLaunchObservation } from "./launchStates";
 import { launchPage } from "../home/pages";
-
-export const REFRESH_MS = 10_000;
 
 const column = columnsOf<Model<"Mission">>();
 const columns = [
@@ -55,6 +56,11 @@ export function LaunchesPage({ filters, onFilters }: { filters: LaunchFilters; o
   // Shown apart unless the list itself is only the active ones.
   const inProgress = usePaged("/api/v1/missions", { params: { query: { ...filters, active: true } } },
     { refetchInterval: REFRESH_MS, enabled: !filters.active });
+  const observation = useLaunchObservation(() => {
+    if (filters.live) return; // the list asks the hosts itself
+    void missions.refetch();
+    if (!filters.active) void inProgress.refetch();
+  });
   const first = missions.pages[0];
   const warnings = [...new Set(missions.pages.flatMap((page) => page.warnings))];
   const toggle = (key: "live" | "active" | "all_hosts") => (checked: boolean) =>
@@ -98,6 +104,7 @@ export function LaunchesPage({ filters, onFilters }: { filters: LaunchFilters; o
           ))}
         </Alert>
       )}
+      <ObservationProblem problem={observation.problem} />
       {warnings.map((warning) => (
         <Alert key={warning} color="yellow">
           {warning}

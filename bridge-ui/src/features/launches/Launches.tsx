@@ -11,7 +11,7 @@ import { ago, at } from "../../ui/format";
 import { ActionIconLink, AnchorLink } from "../../ui/links";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { type LaunchObservation, useLaunchObservation } from "./launchStates";
-import { REFRESH_MS } from "./LaunchesPage";
+import { REFRESH_MS } from "./launchStates";
 import { launchPage } from "../home/pages";
 import { overviewLink } from "../comparisons/overview/overviewAddress";
 

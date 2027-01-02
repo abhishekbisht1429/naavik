@@ -34,7 +34,7 @@ import { EveryExperiment } from "./EveryExperiment";
 import { LaunchesFold, launchesSaid } from "./LaunchesFold";
 import { FoldedStrip } from "./PanelFold";
 import { PathSteps } from "./PathSteps";
-import { shownRuns } from "./runStates";
+import { goesOn, shownRuns } from "./runStates";
 import { StateHide } from "./StateHide";
 import { RingGraph } from "./RingGraph";
 import { SelectedAnalysis } from "./SelectedAnalysis";
@@ -64,8 +64,12 @@ export function OverviewGround({ children }: { children: ReactNode }) {
 
 /** The overview of a mission file's launches, or of the experiments targets name (`of`); `name`: what the ring's
  * middle and the tree's root call them. */
-export function ExperimentsOverview({ of, name, at = NOWHERE, onAt, launches, launchesOpen, onGround = false, sidesAsked }: {
+export function ExperimentsOverview({ of, name, at = NOWHERE, onAt, launches, launchesOpen, onGround = false, sidesAsked, standing }: {
   of: OverviewOf; name: string;
+  /** How its launches stand, as its page follows them (any text, another once one stands otherwise; null: not known
+   * yet): the overview, dear to read, is read again when it changes, and every `SCORED_AGAIN_MS` while a run goes on
+   * (what it is scored by grows). Not given: it is read once. */
+  standing?: string | null;
   /** The sides picked to compare (the Comparisons page's): two or more are drawn on the one ring, each in its
    * colour, the pairs compared joined, and the side read against the baseline beside it. */
   sidesAsked?: SidesAsked;
@@ -93,7 +97,15 @@ export function ExperimentsOverview({ of, name, at = NOWHERE, onAt, launches, la
   };
   const query = useMemo(() => overviewQuery(of, asked), [keptBy, asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const overview = useDomain("/api/v1/missions/overview", { params: { query } },
-    { refetchOnWindowFocus: false, placeholderData: keepPreviousData });
+    { refetchOnWindowFocus: false, placeholderData: keepPreviousData,
+      refetchInterval: ({ state }) => (standing !== undefined && state.data?.experiments.some(goesOn) ? SCORED_AGAIN_MS : false) });
+  const stood = useRef<string | null>(null);
+  useEffect(() => {
+    if (standing === undefined || standing === null || standing === stood.current) return;
+    // The first it is told goes with the overview just read.
+    if (stood.current !== null) void overview.refetch();
+    stood.current = standing;
+  }, [standing]); // eslint-disable-line react-hooks/exhaustive-deps
   // What was remembered asks for what the bridge now refuses (a launch since deleted, a quantity no longer
   // recorded): asked again as the address says, so the page is never stuck on what a browser remembers.
   const refused = overview.error instanceof ApiError && overview.error.status >= 400 && overview.error.status < 500;
@@ -147,6 +159,8 @@ export function ExperimentsOverview({ of, name, at = NOWHERE, onAt, launches, la
   );
 }
 
+/** How often the overview of launches followed is read again while one of their runs goes on, for its scores. */
+const SCORED_AGAIN_MS = 60_000;
 const NOWHERE: OverviewAt = {};
 const NO_NAMES: readonly string[] = [];
 const NO_NUMBERS: ReadonlyMap<string, number> = new Map();

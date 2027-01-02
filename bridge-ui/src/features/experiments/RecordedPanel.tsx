@@ -15,7 +15,7 @@ import { useKept } from "../../ui/kept";
 import { ALONG_BATCHES, type ChartEncoding, chartTitle, figureSlots, SLOT_NAMES } from "../launches/chartEncoding";
 import { ChartEditor } from "../launches/ChartEditor";
 import { CombineControl } from "../launches/CombineControl";
-import { REFRESH_MS } from "../launches/LaunchesPage";
+import { REFRESH_MS } from "../launches/launchStates";
 import { type ChartChoices, SpreadAs, treatedIn, Treatments } from "../launches/ResultsSections";
 import { ValueAlongIterations } from "../sessionData/DataViews";
 import { type DataSaved, recordedNames } from "../sessionData/views";

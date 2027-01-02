@@ -16,7 +16,7 @@ import { type Curves, useCurvesShown, useExperimentCurves } from "../../api/pres
 import { CurvesFigure, useFigurePreferences } from "../../ui/figures";
 import { Loading } from "../../ui/Loading";
 import { type Pins, usePins } from "../../ui/pins";
-import { REFRESH_MS } from "../launches/LaunchesPage";
+import { REFRESH_MS } from "../launches/launchStates";
 import { ValueAlongIterations } from "../sessionData/DataViews";
 import { type DataSaved, recordedNames } from "../sessionData/views";
 

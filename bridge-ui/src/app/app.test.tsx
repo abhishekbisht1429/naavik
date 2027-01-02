@@ -5,12 +5,12 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { bridgeClient } from "../api/client";
 import { BridgeProvider } from "../api/hooks";
 import type { Model } from "../api/models";
-import { event, eventStream, fakeBridge, json, message } from "../api/testing";
+import { event, eventStream, fakeBridge, json, liveEventStream, message } from "../api/testing";
 import { routeTree } from "./router";
 
 afterEach(cleanup);
@@ -149,6 +149,42 @@ test("the missions list says what could not be read above it", async () => {
   expect(screen.getByText("connection refused", { exact: false })).toBeTruthy();
   expect(screen.getByText("one receipt is unreadable")).toBeTruthy();
   expect(router.state.location.pathname).toBe("/launches");
+});
+
+test("the launches page has the hosts asked while it is open, and shows a launch as its host answers", async () => {
+  let state = "running";
+  const stream = liveEventStream();
+  renderAt("/launches", (url) => {
+    if (url.pathname === "/api/v1/launch-states/events") return stream.response;
+    return url.pathname === "/api/v1/missions"
+      ? json({ items: [mission("sweep-1", { state, active: state === "running" })], next_cursor: null, warnings: [], unreachable_hosts: [] }) : undefined;
+  });
+  const table = await screen.findByRole("table", { name: "Launches" });
+  expect(await within(table).findByText("running")).toBeTruthy();
+  state = "interrupted";
+  stream.send(message("events", "c1", { events: [event("launch.states_observed", 1, { host: "cluster", missions: ["sweep-1"], problem: null })], reset: false }));
+  expect(await within(table).findByText("interrupted")).toBeTruthy();
+});
+
+test("a launch's page goes on asking while a run that stopped may still be seen to have ended otherwise", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const states = ["ended without a record", "interrupted"];
+    let final = false;
+    const { asked } = renderAt("/launches/sweep-1", (url) => url.pathname === "/api/v1/missions/sweep-1"
+      ? json({ mission: mission("sweep-1", { state_is_final: final }), host: { transport: "ssh", name: "cluster" }, problem: null, warnings: [],
+        experiments: [experiment("probes/frozen/001", { state: states[final ? 1 : 0]!, live: false, in_queue: false })], steps: [] }) : undefined);
+    const times = () => asked.filter((url) => url.pathname === "/api/v1/missions/sweep-1").length;
+    await waitFor(() => expect(times()).toBe(1));
+    await vi.advanceTimersByTimeAsync(1_000);
+    final = true;
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(times()).toBe(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(times()).toBe(2); // final: not asked again
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("the top bar names the project by its repository's folder, as the browser tab's title does, and which naavik", async () => {
