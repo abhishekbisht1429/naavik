@@ -52,6 +52,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from naavik.component_services import imported, questions
+from naavik.sorted_json import sorted_json
 
 #: Whether components processes can be forked from a base process here.
 FORKS = hasattr(os, "fork") and hasattr(socket, "send_fds") and sys.platform != "darwin"
@@ -238,7 +239,7 @@ class ComponentsProcess:
         """Its answer to `request`; ServiceTimeout after `timeout` s (it is
         ended), ServiceFailed when it ends without one."""
         try:
-            self._send(json.dumps(request, sort_keys=True).encode() + b"\n")
+            self._send(sorted_json(request).encode() + b"\n")
         except OSError:
             raise ServiceFailed(self._reason()) from None
         line = self._line(timeout)

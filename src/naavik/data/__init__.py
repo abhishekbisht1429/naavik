@@ -25,13 +25,13 @@ code or the environment: a new commit does not fetch again.
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from naavik.launcher.names import check_name, hash_value
+from naavik.sorted_json import sorted_json
 
 __all__ = ["DataError", "DataRequirement", "Located", "ensure", "requirement_key",
            "requirements_of", "verify"]
@@ -72,7 +72,7 @@ class DataRequirement:
         if not isinstance(self.key, Mapping):
             raise DataError(f"data requirement '{self.name}': key must be a mapping")
         try:
-            json.dumps(dict(self.key), sort_keys=True)
+            sorted_json(dict(self.key))
         except (TypeError, ValueError) as error:
             raise DataError(f"data requirement '{self.name}': key must be JSON ({error})") from None
         if not isinstance(self.subpath, str) or os.path.isabs(self.subpath) or ".." in \

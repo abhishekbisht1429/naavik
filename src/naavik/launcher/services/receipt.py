@@ -8,12 +8,12 @@ exists.
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 from datetime import datetime, timezone
 
 from naavik.launcher.compile.plan import ExecutionPlan
+from naavik.sorted_json import sorted_json
 
 SUBMITTING = "submitting"
 SUBMITTED = "submitted"
@@ -359,7 +359,7 @@ class Receipt:
         self.save()
 
     def save(self) -> None:
-        payload = json.dumps(self.data, indent=2, sort_keys=True) + "\n"
+        payload = sorted_json(self.data, indent=2) + "\n"
         directory = os.path.dirname(self.path) or "."
         os.makedirs(directory, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".tmp-")

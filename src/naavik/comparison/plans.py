@@ -18,11 +18,12 @@ has no plan, which is said.
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
+
+from naavik.sorted_json import sorted_json
 
 if TYPE_CHECKING:
     from naavik.comparison.sides import Sides
@@ -96,7 +97,7 @@ def plans_compared(plans: Sequence[Mapping | None], read_from: Sequence[str | No
     lines = []
     for path in dict.fromkeys(path for mine in each if mine is not None for path in mine):
         values = tuple(ABSENT if mine is None or path not in mine else mine[path] for mine in each)
-        held = [None if mine is None else json.dumps(mine.get(path, "\0absent"), sort_keys=True, default=repr)
+        held = [None if mine is None else sorted_json(mine.get(path, "\0absent"), default=repr)
                 for mine in each]
         lines.append(PlanLine(path, values, _agreeing(held)))
     return PlansCompared(tuple(lines), tuple(read_from) or (None,) * len(plans),

@@ -16,7 +16,6 @@ nothing is read again."""
 
 from __future__ import annotations
 
-import json
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -27,6 +26,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from naavik.comparison.effective import is_analysis, parts_of
 from naavik.comparison.outcome import UNKNOWN, Outcome, Run, Scored, Verdict, default_outcome, pair_verdict, run_state, scored
 from naavik.comparison.structure import ConfigurationGraph, configuration_graph
+from naavik.sorted_json import sorted_json
 
 #: How many answers are kept.
 KEPT = 8
@@ -101,7 +101,7 @@ def compare_experiments(experiments: Iterable[str], views: Sequence, *, fetched:
     key = placed_key = None
     if (keys := _made_from(experiments, views, fetched, outcome, reading, defaults)) is not None:
         # A file placed is what it says now: kept by its content.
-        written = tuple((file.experiment, json.dumps(file.session, sort_keys=True, default=repr)) for file in files)
+        written = tuple((file.experiment, sorted_json(file.session, default=repr)) for file in files)
         key, placed_key = (*keys[0], written), (*keys[1], written)
         with _keeping:
             if (found := _kept.get(key)) is not None:

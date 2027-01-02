@@ -9,6 +9,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from naavik.sorted_json import sorted_json
+
 _PLAIN_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_\-]*\Z")
 _TOKEN = re.compile(
     r"""\.?(?P<key>[A-Za-z_][A-Za-z0-9_\-]*)"""
@@ -88,14 +90,14 @@ def covers(prefix: str, path: str) -> bool:
 
 def canonical(value: Any) -> str:
     """A config value as text, its maps' keys in order: how one is said (`same_value` tells whether two are equal)."""
-    return json.dumps(value, sort_keys=True, default=repr)
+    return sorted_json(value, default=repr)
 
 
 def same_value(value: Any) -> str:
     """Text equal for config values that mean the same and different for others: numbers as numbers (`1` and `1.0`,
     `1e-3` and `0.001`), `true` never `1`, `"1"` never `1`; wherever in a list or map. The one rule every
     comparison of settings goes by."""
-    return json.dumps(_normal(value), sort_keys=True, default=repr)
+    return sorted_json(_normal(value), default=repr)
 
 
 def _normal(value: Any) -> Any:

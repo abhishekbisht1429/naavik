@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from typing import Any
+
+from naavik.sorted_json import sorted_json
 
 _SAFE_NAME = re.compile(r"\A[A-Za-z0-9_-]+\Z")
 
@@ -50,7 +51,7 @@ def check_mission_id(value: Any, what: str) -> str | None:
 
 
 def canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return sorted_json(value, separators=(",", ":"))
 
 
 def hash_value(value: Any) -> str:

@@ -38,6 +38,7 @@ from typing import Any
 
 from naavik.components.catalog import ComponentEntry, EventTypeEntry, OptionalComponentEntry, RoleEntry
 from naavik.session.config import TRAINING_SESSION_TYPE
+from naavik.sorted_json import sorted_json
 
 #: Seconds a question's process may take (importing a project's code).
 DEFAULT_TIMEOUT = 60
@@ -230,7 +231,7 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
     from naavik.launcher.errors import PlanError, Problem
 
     repository = Path(repository).resolve()
-    given = json.dumps({"question": question, **arguments}, sort_keys=True)
+    given = sorted_json({"question": question, **arguments})
     key = (repository, given)
     state = code_state(repository)
     with _lock:

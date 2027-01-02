@@ -22,6 +22,7 @@ from typing import Any, Mapping, Sequence
 from naavik.comparison.config import SEEDS, Component, Fact, Value, value_key
 from naavik.comparison.configurations import configurations
 from naavik.comparison.effective import LAUNCH, EffectiveConfig, written_session_files
+from naavik.sorted_json import sorted_json
 
 #: A link's kinds: one setting apart, the session file apart (one step,
 #: however many of its values differ), several steps at once.
@@ -191,7 +192,7 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
             problems.append(f"{written.session_file} as written at {(written.commit or '?')[:12]} does not read: "
                             "configurations are placed without it")
             continue
-        content = json.dumps(written.session, sort_keys=True, default=repr)
+        content = sorted_json(written.session, default=repr)
         if content not in by_content:
             by_content[content] = len(starts_found)
             starts_found.append((content, written))

@@ -20,6 +20,7 @@ import yaml
 
 from naavik import events
 from naavik.runs.ids import is_run_id, run_id_time
+from naavik.sorted_json import sorted_json
 
 #: The variable naming the registry (`naavik.paths.env`: `NAAVIK_RUNS`,
 #: or its earlier name `TRAINING_FRAMEWORK_RUNS`); `off` turns it off.
@@ -81,7 +82,7 @@ def now() -> str:
 
 def _json(value: Any) -> str:
     # Values that are not JSON (a path, a dtype) are recorded as their text.
-    return json.dumps(value, sort_keys=True, default=str)
+    return sorted_json(value, default=str)
 
 
 def _write_once(path: Path, data: bytes) -> None:
@@ -101,8 +102,7 @@ def _write_once(path: Path, data: bytes) -> None:
 def config_sha256(config: Mapping) -> str:
     import hashlib
 
-    return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":"),
-                                     default=str).encode()).hexdigest()
+    return hashlib.sha256(sorted_json(config, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
 # The launch's events --------------------------------------------------------------------

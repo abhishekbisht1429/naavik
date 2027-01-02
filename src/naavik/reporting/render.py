@@ -17,6 +17,7 @@ from naavik.reporting.summary import (
     Stats,
     Summary,
 )
+from naavik.sorted_json import sorted_json
 
 TABLES = ("groups", "sessions")
 
@@ -325,7 +326,7 @@ def _number(value: float | None, plain: bool = False) -> Any:
 def _text(value: Any) -> str:
     if isinstance(value, str):
         return value
-    return json.dumps(value, sort_keys=True, default=repr)
+    return sorted_json(value, default=repr)
 
 
 def _cell(value: Any, plain: bool) -> Any:

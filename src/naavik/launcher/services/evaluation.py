@@ -22,6 +22,7 @@ import tempfile
 from pathlib import Path
 
 from naavik.launcher.errors import HpcError
+from naavik.sorted_json import sorted_json
 
 #: Lines of a failed fetch's output its error carries.
 FAILED_OUTPUT_LINES = 20
@@ -153,7 +154,7 @@ def fetch_here(sha, manifest, requirement, entry: dict, repository, profile,
     tree, interpreter, env = _tree_environment(sha, manifest, repository, profile)
     command = fetch_command(requirement.class_path, entry, requirement.requirement["name"])
     command = [interpreter] + command[1:-1]          # this machine's lease: no --under-lease
-    command[command.index("--config") + 1] = json.dumps(entry, sort_keys=True, default=str)
+    command[command.index("--config") + 1] = sorted_json(entry, default=str)
     progress(f"fetching data '{requirement.requirement['name']}' here, into {requirement.location}")
     # Its output is reported as it comes (the CLI's terminal, an operation's
     # log), and its end carried by a failure, which never says "see above".

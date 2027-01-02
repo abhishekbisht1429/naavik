@@ -20,12 +20,12 @@ session is found (`selecting`) and computes nothing of what one recorded.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from naavik.presentation.presentations import AnalysedCheckpoint, PresentationError, RecordedSession
+from naavik.sorted_json import sorted_json
 
 #: How the repeats of a placement are taken: the newest alone, or all of them as one analysis's samples.
 REPEATS = ("newest", "pooled")
@@ -118,7 +118,7 @@ def _checkpoint_key(launch: str, experiment: str, iteration: int, settings: Iter
     """A checkpoint as analysed with some settings, as something two of which are equal or not: each setting as
     JSON writes it (how a client gives back the settings it was shown: a list and a tuple alike)."""
     return (launch, experiment, iteration,
-            frozenset((name, json.dumps(value, sort_keys=True, default=repr)) for name, value in settings))
+            frozenset((name, sorted_json(value, default=repr)) for name, value in settings))
 
 
 def placed(analysed: Sequence[Analysed], repeats: str = "newest") -> list[Placed]:

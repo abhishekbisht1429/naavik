@@ -38,6 +38,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from naavik.comparison.config import value_key
+from naavik.sorted_json import sorted_json
 
 if TYPE_CHECKING:
     from naavik.comparison.structure import Configuration, ConfigurationGraph
@@ -591,7 +592,7 @@ def _in_order(value: Any) -> tuple:
     its size (`lr2` before `lr10`)."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return (0, value, ())
-    text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=repr)
+    text = value if isinstance(value, str) else sorted_json(value, default=repr)
     return (1, 0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part.lower())
                         for part in re.split(r"(\d+)", text) if part))
 

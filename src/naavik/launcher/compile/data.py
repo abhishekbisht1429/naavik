@@ -31,6 +31,7 @@ from naavik.launcher.config.schema import (
     parse_resources,
 )
 from naavik.launcher.errors import HpcError, Problems
+from naavik.sorted_json import sorted_json
 
 if TYPE_CHECKING:
     from naavik.launcher.compile.compiler import HeldOn
@@ -711,12 +712,10 @@ def _literal(part: str) -> str:
 def fetch_command(class_path: str, entry: Mapping, requirement: str) -> list[str]:
     """The prepare step that fetches one requirement on the target (the step
     holds the lease on the location, so the command takes none)."""
-    import json
-
     from naavik.launcher import DATA_MODULES, EXECUTION_PROTOCOL_VERSION
 
     return ["python", "-m", DATA_MODULES[EXECUTION_PROTOCOL_VERSION], "fetch", "--component", class_path,
-            "--config", _literal(json.dumps(entry, sort_keys=True, default=str)),
+            "--config", _literal(sorted_json(entry, default=str)),
             "--requirement", requirement, "--under-lease"]
 
 

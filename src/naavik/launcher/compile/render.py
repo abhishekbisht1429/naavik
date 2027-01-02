@@ -11,12 +11,13 @@ import yaml
 from naavik.launcher.errors import HpcError
 from naavik.launcher.names import canonical_json
 from naavik.launcher.compile.plan import ExecutionPlan
+from naavik.sorted_json import sorted_json
 
 
 def plan_files(plan: ExecutionPlan, manifest_raw: dict) -> dict[str, str]:
     """Relative path -> content of every file the plan stages."""
     files: dict[str, str] = {
-        "plan.json": json.dumps(plan.as_json(), indent=2, sort_keys=True) + "\n",
+        "plan.json": sorted_json(plan.as_json(), indent=2) + "\n",
         # The mission file as compiled (merged with its project file, in the
         # current names); earlier missions staged it as `experiments.yaml`
         # or `manifest.yaml`.
