@@ -235,6 +235,10 @@ class _PlannedComponent:
     edges: list[Edge]
 
 
+#: The config of an imported component whose checkpoint does not say it here: no mapping, so no setting of it is known.
+_CONFIG_NOT_RECORDED = object()
+
+
 @dataclass(frozen=True)
 class PlannedComponent:
     """One component `plan_from_config` found: its name, class, and the
@@ -265,11 +269,13 @@ class PlannedComponent:
         return instance
 
     def unparsed_instance(self) -> Component:
-        """As `unconstructed_instance`, its config not parsed: the instance
-        of a component whose config its schema refuses, or that `asks`, so
-        where it goes can still be asked. What it works out from its config is unknown."""
+        """As `unconstructed_instance`, its config read only as far as it can
+        be: the instance of a component whose config its schema refuses, or
+        that `asks`, so where it goes can still be asked. It has no
+        ``self.cfg``; its context keys are worked out from what can be read."""
         instance = self.component_class.__new__(self.component_class)
         instance._stamp_identity(self.name)
+        instance._read_config_as_far(self.config)
         return instance
 
 
@@ -1497,10 +1503,12 @@ class SessionComponents:
         overwritten = []
         for selection in selections:
             overwritten.extend(selection.overwritten_dependencies.values())
-            gaps.imported_configs.update(self._recorded_configs(
-                selection, previewed_checkpoint(selection.spec.checkpoint, root, launch_checkpoints)))
+            recorded = self._recorded_configs(
+                selection, previewed_checkpoint(selection.spec.checkpoint, root, launch_checkpoints))
+            gaps.imported_configs.update(recorded)
             for name, record in selection.renamed_records(selection.records).items():
-                component = PlannedComponent(name, self._restorable_class(name, record), None).unparsed_instance()
+                component = PlannedComponent(name, self._restorable_class(name, record),
+                                             recorded.get(name, _CONFIG_NOT_RECORDED)).unparsed_instance()
                 _give_prerequisites(component, {
                     asked: SimpleNamespace(name=target)
                     for asked, target in record["dependencies"].items()

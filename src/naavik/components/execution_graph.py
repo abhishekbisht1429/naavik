@@ -56,14 +56,17 @@ class ExecutionNode:
     active one by its id); `cadence` is an iteration hook's `call_every`
     (None for anything else).
 
-    In a planned graph (`ExecutionGraph.planned`), `keys_unknown` says why a
-    component's context keys are not known without its constructor (its
-    `reads` and `writes` are then empty), and `cadence_unknown` that its
-    constructor sets its cadence. `tier` is a hook's `HookTier`, lower
+    In a planned graph (`ExecutionGraph.planned`), `keys_unknown` says why
+    context keys of a component are not known before it is built (`reads`
+    and `writes` hold those that are), `keys_at_launch` that nothing is
+    wrong then: a launch gives the settings they depend on.
+    `order_unknown` says why a step's place in the run order is not known:
+    its own keys, or those of a step it may run after. `cadence_unknown`:
+    its constructor sets its cadence. `tier` is a hook's `HookTier`, lower
     case (`outermost`, `default`; None for anything else): the iteration
     hooks are called tier by tier, outermost first. `config_problem` says
     why its config is refused (planned keeping invalid components; it is
-    then planned unparsed, its context keys unknown); None when it parses."""
+    then planned with the settings that can be read); None when it parses."""
 
     name: str
     id: str
@@ -76,6 +79,8 @@ class ExecutionNode:
     writes: tuple[ContextKey, ...]
     cadence: int | None
     keys_unknown: str | None = None
+    keys_at_launch: bool = False
+    order_unknown: str | None = None
     cadence_unknown: bool = False
     tier: str | None = None
     config_problem: str | None = None
@@ -83,6 +88,9 @@ class ExecutionNode:
     #: `imported_config`), and what to do instead (planned;
     #: `component_config_deprecations`): nothing is wrong with it yet.
     config_deprecations: tuple[str, ...] = ()
+    #: What is deprecated in how its class says its context keys, and what to
+    #: do instead (planned; `iteration_keys.key_method_deprecations`): it still works.
+    code_deprecations: tuple[str, ...] = ()
     #: Why each dependency nothing fills is not (planned keeping invalid
     #: components: left out of the plan); empty when every one is filled.
     unfilled: tuple[str, ...] = ()
@@ -243,6 +251,7 @@ class ExecutionGraph:
                 "reads": tuple(ContextKey(**key) for key in item["reads"]),
                 "writes": tuple(ContextKey(**key) for key in item["writes"]),
                 "config_deprecations": tuple(item.get("config_deprecations", ())),
+                "code_deprecations": tuple(item.get("code_deprecations", ())),
                 "unfilled": tuple(item.get("unfilled", ())),
                 "refused": tuple(item.get("refused", ())),
                 "unavailable": tuple(item.get("unavailable", ())),

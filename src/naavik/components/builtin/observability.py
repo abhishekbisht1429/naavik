@@ -423,9 +423,10 @@ class TensorboardSummaries(LifecycleHook):
         self.call_every = self.cfg.call_every
 
     @override
-    def context_reads(self) -> dict[str, str]:
+    @classmethod
+    def reads(cls, cfg: TensorboardSummariesConfig) -> dict[str, str]:
         # Keys need not be identifiers, so values arrive by key.
-        return {key: key for key in dict.fromkeys(self.cfg.scalars.values())}
+        return {key: key for key in dict.fromkeys(cfg.scalars.values())}
 
     def pre_session(self, session: Session) -> None:
         pass

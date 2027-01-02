@@ -53,7 +53,7 @@ const GRAPH = {
     node("optimizer", "resource", "adam"),
     node("model", "resource", "vit", { tier: null }),
     node("checkpointer", "hook", "checkpointer", { tier: "outermost" }),
-    node("logger", "hook", "console_logger", { keys_unknown: "its keys are set in its constructor", tier: "default" }),
+    node("logger", "hook", "console_logger", { tier: "default" }),
     node("ema", "hook", "ema", { tier: "default" }),
     node("timer", "hook", "timer", { tier: "default" }),
     node("train", "step", "train_step"),
@@ -148,7 +148,7 @@ describe("the canvas laid out", () => {
       expect(inside(inner, outer), `${inner} inside ${outer}`).toBe(true);
     }
     // Not written in the session: the session's all the same.
-    expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "own", tier: "default", keysUnknown: "its keys are set in its constructor" });
+    expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "own", tier: "default" });
     expect(byId.get("logger")!.entry).toBeUndefined();
   });
 
@@ -778,7 +778,7 @@ test("a session launched by itself links its generated mission and launches from
 
 test("a component the session does not write is edited as any other: its first value writes it from its defaults", async () => {
   const answer = bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
-    item.name === "logger" ? { ...item, default_config: { call_every: 10 } } : item) }));
+    item.name === "logger" ? { ...item, default_config: { call_every: 10 }, keys_unknown: "self.total is there only once built" } : item) }));
   const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
     ? json([{ ...catalogEntry("console_logger", "hook", "framework"),
       config_schema: { type: "object", properties: { call_every: { type: "integer" } } } }])
@@ -787,7 +787,7 @@ test("a component the session does not write is edited as any other: its first v
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(/Not written to a file yet; the first change writes it/)).toBeTruthy();
   expect(within(dialog).queryByText(/framework default/i)).toBeNull();
-  expect(within(dialog).getByText(/its keys are set in its constructor/)).toBeTruthy();
+  expect(within(dialog).getByText(/is there only once built/)).toBeTruthy();
   const field = await within(dialog).findByLabelText("logger.call_every");
   expect((field as HTMLInputElement).value).toBe("10");
   fireEvent.change(field, { target: { value: "5" } });
@@ -1044,6 +1044,41 @@ describe("the canvas's status", () => {
     expect(within(optimizer).getByText(said)).toBeTruthy();
     expect(screen.getByText("deprecated setting").closest("[title]")?.getAttribute("title")).toBe(said);
     expect(screen.queryByText("needs fixing")).toBeNull();
+  }, 15_000);
+
+  const keys = "context_writes() (proj/loss.py, line 12) uses self.total, which is not there before the component is built.";
+  const pending = "It reads 'loss', and what train writes is not known yet.";
+  const unknownKeys = (at_launch: boolean) => bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
+    item.name === "train" ? { ...item, keys_unknown: keys, keys_at_launch: at_launch }
+      : item.name === "evaluate" ? { ...item, order_unknown: pending } : item) }));
+
+  test("a step whose keys are not known is a warning saying why, on its card too; the step waiting for it is not numbered", async () => {
+    renderAt(`/sessions/${FILE}`, unknownKeys(false));
+    fireEvent.click(await status("1 warning"));
+    const train = within(await list()).getByRole("group", { name: "train: warnings" });
+    expect(within(train).getByText(keys)).toBeTruthy();
+    expect(screen.getByText("keys unknown").closest("[title]")?.getAttribute("title")).toBe(keys);
+    expect(screen.getByText("order pending", { selector: "span" }).closest("[title]")?.getAttribute("title")).toBe(pending);
+    fireEvent.click(within(train).getByRole("button", { name: "train" }));
+    const card = within(await screen.findByRole("dialog")).getByRole("alert");
+    expect(within(card).getByText("Not all it reads and writes is known yet")).toBeTruthy();
+    expect(within(card).getByText(keys)).toBeTruthy();
+  }, 15_000);
+
+  test("keys a launch's settings decide are nothing wrong, only not checked yet", async () => {
+    renderAt(`/sessions/${FILE}`, unknownKeys(true));
+    fireEvent.click(await status("no errors or warnings"));
+    expect(within(await list()).getByRole("group", { name: "train: not checked" })).toBeTruthy();
+  }, 15_000);
+
+  test("deprecated code is a warning, marked on its component and said in its card", async () => {
+    const said = "Train.context_reads() is deprecated: define reads(cls, cfg)";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
+      item.name === "train" ? { ...item, code_deprecations: [said] } : item) })));
+    fireEvent.click(await status("1 warning"));
+    expect(screen.getByText("deprecated code").closest("[title]")?.getAttribute("title")).toBe(said);
+    fireEvent.click(within(await list()).getByRole("button", { name: "train" }));
+    expect(within(await screen.findByRole("dialog")).getByText(`${said}.`)).toBeTruthy();
   }, 15_000);
 
   test("a checkpoint import whose checkpoint is not there yet is only a warning", async () => {

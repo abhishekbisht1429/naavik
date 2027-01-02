@@ -348,14 +348,15 @@ does:
 
 ### Deprecated forms
 
-These still work. The first two warn (`FutureWarning`) when a session builds or
-restores the component, naming the class to change; the third where it is used:
+These still work. Each warns (`FutureWarning`) when a session builds or
+restores the component, naming the class to change; `self._cfg` where it is used:
 
 | Deprecated | Write |
 |---|---|
 | `config_schema = EncoderConfig` in the class body | `@configuration_schema(EncoderConfig)` above the class (a class with both is refused) |
 | a constructor that takes the configuration, `__init__(self, config)` | `__init__(self)`, reading `self.cfg` |
 | `self._cfg` | `self.cfg` |
+| `context_reads(self)`, `context_writes(self)` | `@reads` / `@writes` for fixed keys; [`reads(cls, cfg)` / `writes(cls, cfg)`](../guide/02-wiring-components.md#ordering-by-dataflow) for keys that depend on settings |
 
 A constructor with a positional parameter is handed the mapping, and passes it
 on with `super().__init__(config)`, which sets `self.cfg`. That works above any

@@ -604,10 +604,10 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
         self.call_every = math.gcd(*(section.call_every for section in self._sections))
 
     @override
-    def context_reads(self) -> dict[str, str]:
-        # From the parsed config, which planning has without the constructor.
+    @classmethod
+    def reads(cls, cfg: DataRecorderConfig) -> dict[str, str]:
         # Keys need not be identifiers, so values arrive by key.
-        keys = (value.key for section in self.cfg.sections for value in section.values)
+        keys = (value.key for section in cfg.sections for value in section.values)
         return {key: key for key in dict.fromkeys(keys)}
 
     def _scalars_section(self) -> RecordedSection | None:

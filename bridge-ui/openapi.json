@@ -17631,6 +17631,22 @@
             ],
             "title": "Keys Unknown"
           },
+          "keys_at_launch": {
+            "type": "boolean",
+            "title": "Keys At Launch",
+            "default": false
+          },
+          "order_unknown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Unknown"
+          },
           "cadence_unknown": {
             "type": "boolean",
             "title": "Cadence Unknown"
@@ -17663,6 +17679,14 @@
             },
             "type": "array",
             "title": "Config Deprecations",
+            "default": []
+          },
+          "code_deprecations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Code Deprecations",
             "default": []
           },
           "unfilled": {
@@ -17746,10 +17770,13 @@
           "writes",
           "cadence",
           "keys_unknown",
+          "keys_at_launch",
+          "order_unknown",
           "cadence_unknown",
           "tier",
           "config_problem",
           "config_deprecations",
+          "code_deprecations",
           "unfilled",
           "unavailable",
           "awaited",

@@ -77,8 +77,10 @@ export interface CanvasNode {
   changedHere?: boolean;
   /** How many of its values the edit changes. */
   changed: number;
-  /** Why its context keys are not known without building it. */
+  /** Why keys it reads or writes are not known before it is built. */
   keysUnknown?: string | null;
+  /** Nothing is wrong then: a launch gives the settings they depend on. */
+  keysAtLaunch?: boolean;
   /** Why the planner cannot place this step yet. */
   orderUnknown?: string | null;
   /** A step's own place on the run order ribbon (its card's cut). */
@@ -111,6 +113,8 @@ export interface CanvasNode {
   problems?: string[];
   /** The deprecated keys its config writes, each with what to do instead: nothing is wrong with it yet. */
   deprecations?: string[];
+  /** What is deprecated in its code, each with what to do instead. */
+  codeDeprecations?: string[];
   x: number;
   y: number;
   width: number;
@@ -212,9 +216,9 @@ export function boxWidth(label: string, component?: string): number {
   return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(text) + BOX_SIDES));
 }
 
-function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "deprecations" | "group" | "role" | "pins">): number {
+function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "orderUnknown" | "deprecations" | "codeDeprecations" | "group" | "role" | "pins">): number {
   const subtitle = node.component && node.component !== node.label ? 16 : 0;
-  const chips = node.group || node.changed > 0 || node.keysUnknown || node.deprecations ? 22 : 0;
+  const chips = node.group || node.changed > 0 || node.keysUnknown || node.orderUnknown || node.deprecations || node.codeDeprecations ? 22 : 0;
   // A role's title line and its selector; pins along a top want a little room under them.
   const role = node.role ? 46 : 0;
   const pins = node.pins ? 6 : 0;
@@ -305,7 +309,7 @@ export const undrawnImports = (graph: { import_previews?: ImportPreview[] } | un
 type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported"> & {
   import_previews: ImportPreview[];
   nodes: (Pick<ExecutionGraph["nodes"][number], "name" | "component" | "category"> &
-    Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "config_deprecations" | "unplaced" | "tier" | "default_config" | "imported_config" | "reads" | "writes">>)[];
+    Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "keys_at_launch" | "order_unknown" | "config_deprecations" | "code_deprecations" | "unplaced" | "tier" | "default_config" | "imported_config" | "reads" | "writes">>)[];
 };
 
 export interface ImportWire {
@@ -435,8 +439,10 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       component: node?.component ?? (namedBy(preview).includes(name) ? name.split("#")[0] : undefined),
       checkpointImport: preview,
       keysUnknown: node?.keys_unknown,
+      keysAtLaunch: node?.keys_at_launch,
       deprecations: node?.config_deprecations?.length ? node.config_deprecations : undefined,
-      orderUnknown: node?.unplaced,
+      codeDeprecations: node?.code_deprecations?.length ? node.code_deprecations : undefined,
+      orderUnknown: node?.order_unknown ?? node?.unplaced,
       tier: node?.tier ?? null,
       role: roleOf?.get(name),
       pins: pinsOf?.get(name)?.length,
@@ -462,13 +468,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     height: 0,
   };
   const inRunOrder = unique(graph.steps.map((call) => call.node));
-  const stepNames = new Set(inRunOrder);
-  const placedByStep = new Set(graph.edges.filter((edge) =>
-    (edge.kind === "reads" || edge.kind === "requires") && stepNames.has(edge.source) && stepNames.has(edge.target))
-    .flatMap((edge) => [edge.source, edge.target]));
-  const uncertainSteps = new Set(inRunOrder.filter((name) => inRunOrder.length > 1 &&
-    Boolean(byName.get(name)?.keys_unknown) && !placedByStep.has(name)));
-  const uncertain = (name: string) => Boolean(byName.get(name)?.unplaced) || uncertainSteps.has(name);
+  const uncertain = (name: string) => Boolean(byName.get(name)?.order_unknown ?? byName.get(name)?.unplaced);
   const steps = [...inRunOrder.filter((name) => !uncertain(name)), ...inRunOrder.filter(uncertain)];
   const iterationHooks = unique(graph.pre_iteration.map((call) => call.node));
   const sessionHooks = unique(graph.setup.map((call) => call.node)).filter(
@@ -733,8 +733,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   const levelRoom = (name: string, end: "writer" | "reader") => KEY_ROOM * roundLines.filter((line) => line[end] === name).length;
 
   // From the inside out: the steps and their tracks, then each wrapper.
-  const stepNodes = steps.map((name) => ({ ...component(name, "step"),
-    orderUnknown: uncertainSteps.has(name) ? "Order known once its config reads." : byName.get(name)?.unplaced }));
+  const stepNodes = steps.map((name) => component(name, "step"));
   const stepHeight = (node: (typeof stepNodes)[number]) => Math.max(boxHeight(node), pinsHeight(node.id));
   const stepWidth = RIBBON_TAB + RIBBON_WIDTH + Math.max(MIN_WIDTH, ...stepNodes.map((node) => boxWidth(node.label, node.component)));
   const trackRoom = tracksCount ? TRACK_START + (tracksCount - 1) * TRACK_GAP + 14 : 0;

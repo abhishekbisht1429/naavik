@@ -3,9 +3,10 @@
 `check_session_config` finds what building the session would refuse before
 any component is constructed -- the session settings, the config layout,
 every component name, the wiring, companions, singletons, and each planned
-component's `config_schema` -- and says what it cannot check without
-building: the order of the components' work (it needs them built),
-configs a component reads itself in its constructor, what an import brings
+component's `config_schema`, and the context keys the steps and hooks read
+and write, with the order they give -- and says what it cannot check without
+building: what only a constructor sets (a hook's cadence, say),
+configs a component reads itself there, what an import brings
 from a checkpoint that is not readable here, and whether the device is
 available (it depends on the machine that runs). How the device is spelled
 is checked.
@@ -18,12 +19,14 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from naavik.components.iteration_keys import key_method_deprecations
+
 if TYPE_CHECKING:
     from naavik.components.execution_graph import ExecutionGraph
 
 #: What a check never covers, said once with the result.
 NOT_CHECKED = (
-    "the order of the components' work (it needs them built)",
+    "what a component's constructor sets (a hook's call_every, say)",
     "configs a component reads in its own constructor (no config_schema)",
     "whether the device is available (it depends on the machine that runs the session)",
 )
@@ -96,7 +99,68 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     result.notes += [f"{name}.{deprecation}" for name, found in _config_deprecations(components, plan, gaps).items()
                      for deprecation in found]
     result.problems += _batch_split_problems(plan.components)
+    _check_order(result, kind, session_class, settings, components, plan, gaps)
     return result
+
+
+def _check_order(result: ConfigCheck, kind: str, session_class, settings, components, plan, gaps) -> None:
+    """Add what building would refuse of the context keys the components
+    read and write and of the order they run in, as the planned graph finds
+    it; a key that is not known yet is a note."""
+    instances, _ = _planned_instances(components, plan)
+    graph, found = _planned_graph(kind, session_class, settings, components, plan, instances, gaps, keep=True)
+    unknown = [node for node in graph.nodes if node.keys_unknown]
+    # A step nothing places because what it reads is never written: the key is the problem.
+    unplaced = [why for name, why in found.unplaced.items() if name not in found.missing_reads]
+    problems = [*(why for left in (found.missing_reads, found.refused) for reasons in left.values() for why in reasons),
+                *unplaced]
+    result.problems += [why for why in dict.fromkeys(problems) if why not in result.problems]
+    result.notes += [f"not checked: {node.name}: {node.keys_unknown}" for node in unknown]
+    result.notes += list(dict.fromkeys(said for planned in plan.components
+                                       for said in key_method_deprecations(planned.component_class)))
+
+
+def _planned_instances(components, plan) -> tuple[list, dict[str, Exception]]:
+    """The session's components, none constructed, and why each whose config
+    is refused is (it is read as far as it can be, as is one that asks)."""
+    from naavik.components.config_schema import component_config_problems
+
+    instances, refused = list(components.components.values()), {}
+    for planned in plan.components:
+        if planned.asks:
+            instances.append(planned.unparsed_instance())
+            if found := component_config_problems(planned.component_class, planned.config):
+                refused[planned.name] = ValueError(found[0])
+            continue
+        try:
+            instances.append(planned.unconstructed_instance())
+        except (TypeError, ValueError) as error:       # its config, as parsing says
+            instances.append(planned.unparsed_instance())
+            refused[planned.name] = error
+    return instances, refused
+
+
+def _planned_graph(kind: str, session_class, settings, components, plan, instances, gaps, *, keep: bool):
+    """The execution graph of `instances`, and what the session would refuse
+    of it (`GraphGaps`, with `keep`; without, the first is raised)."""
+    from naavik.components import Hook, Resource, Step, describe_execution_graph
+    from naavik.components.graph import GraphGaps
+
+    # Left out of the plan: what nothing fills, and what an unreadable import would.
+    left_out = () if gaps is None else (gaps.unfilled, gaps.unavailable, gaps.at_launch, gaps.import_refused)
+    found = GraphGaps(unfilled={(name, asked) for left in left_out
+                                for name, asked_names in left.items() for asked in asked_names}) if keep else None
+    return describe_execution_graph(
+        resources=[item for item in instances if isinstance(item, Resource)],
+        hooks=[item for item in instances if isinstance(item, Hook)],
+        steps=[item for item in instances if isinstance(item, Step)],
+        **_planned_length(session_class, settings, components, plan),
+        role_bindings=components.role_bindings,
+        session_type=kind,
+        imported=components.imported,
+        planned=True,
+        gaps=found,
+    ), found
 
 
 def _config_deprecations(components, plan, gaps) -> dict[str, tuple[str, ...]]:
@@ -129,7 +193,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     problem), `ImportsNotPlanned` for a config that imports components, and
     ValueError for a config that is not a session's. With
     `keep_invalid_components`, a component whose config its schema refuses
-    is planned anyway, where it goes, unparsed, and so is one nothing makes
+    is planned anyway, where it goes, with the settings that can be read, and so is one nothing makes
     without a config (with an empty one): its node's `config_problem` says
     why; a dependency no registered component fills is left out, its
     consumer's node's `unfilled` saying why; a step nothing orders runs
@@ -139,7 +203,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     component's. Only project code that cannot be imported still raises.
     A value left to the launch (`ask_at_launch`) is not known yet, so is no
     problem, as `check_session_config` has it: its component is planned
-    where it goes, unparsed, checked without it; a run length asked is None.
+    where it goes, with the settings given, checked without it; a run length asked is None.
     With `import_root` as well, checkpoint manifests inside that directory
     can supply imported nodes and wiring. Unavailable entries are reported
     in the preview and component state is never read; the config each was
@@ -149,10 +213,6 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     {"path"}, or {"problem"} when it is known not to be had; one it does not
     name, like one asked at launch, is left to the launch, which is no
     problem (`ImportPreview.at_launch`)."""
-    from naavik.components import Hook, Resource, Step, describe_execution_graph
-    from naavik.components.config_schema import component_config_problems
-    from naavik.components.graph import GraphGaps
-
     from naavik.session.components import PlanningGaps
 
     if not _is_session_entry(config):
@@ -166,57 +226,25 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         gaps.problems.append(f"session_config: {error}")
         kind, session_class, settings = _settings_as_written(config, session_type)
     components, plan, defaults = _plan(config, kind, session_class, settings, gaps, import_root, launch_checkpoints)
-    instances = list(components.components.values())
-    refused = dict(gaps.unconfigured) if gaps else {}
-    asking = {planned.name for planned in plan.components if planned.asks}
-    for planned in plan.components:
-        try:
-            if planned.name in asking:
-                if found := component_config_problems(planned.component_class, planned.config):
-                    raise ValueError(found[0])
-                instances.append(planned.unparsed_instance())
-            else:
-                instances.append(planned.unconstructed_instance())
-        except (TypeError, ValueError) as error:       # its config, as parsing says
-            if not keep_invalid_components:
-                raise
-            instances.append(planned.unparsed_instance())
-            refused.setdefault(planned.name, str(error))
-    # Left out of the plan: what nothing fills, and what an unreadable import would.
-    found = GraphGaps(unfilled={(name, asked) for left in (gaps.unfilled, gaps.unavailable, gaps.at_launch,
-                                             gaps.import_refused)
-                                for name, asked_names in left.items() for asked in asked_names}) if gaps else None
-    graph = describe_execution_graph(
-        resources=[item for item in instances if isinstance(item, Resource)],
-        hooks=[item for item in instances if isinstance(item, Hook)],
-        steps=[item for item in instances if isinstance(item, Step)],
-        **_planned_length(session_class, settings, components, plan),
-        role_bindings=components.role_bindings,
-        session_type=kind,
-        imported=components.imported,
-        planned=True,
-        gaps=found,
-    )
+    instances, of_configs = _planned_instances(components, plan)
+    if of_configs and gaps is None:
+        raise next(iter(of_configs.values()))
+    refused = {**{name: str(error) for name, error in of_configs.items()}, **(gaps.unconfigured if gaps else {})}
+    graph, found = _planned_graph(kind, session_class, settings, components, plan, instances, gaps,
+                                  keep=gaps is not None)
     deprecated = _config_deprecations(components, plan, gaps)
-    graph = replace(graph, nodes=tuple(replace(node, config_deprecations=deprecated.get(node.name, ()))
+    of_code = {instance.name: key_method_deprecations(type(instance)) for instance in instances}
+    graph = replace(graph, nodes=tuple(replace(node, config_deprecations=deprecated.get(node.name, ()),
+                                               code_deprecations=of_code.get(node.name, ()))
                                        for node in graph.nodes))
 
     def default(node):
         return None if node.name not in defaults else dict(defaults[node.name])
 
-    def keys_unknown(node):
-        if not node.keys_unknown:
-            return node.keys_unknown
-        return ("Keys known once its config is valid." if refused.get(node.name)
-                else "Keys known once a launch gives what its config asks." if node.name in asking
-                else node.keys_unknown)
-
     if gaps is None:
-        return replace(graph, nodes=tuple(replace(node, default_config=default(node), keys_unknown=keys_unknown(node))
-                                          for node in graph.nodes))
+        return replace(graph, nodes=tuple(replace(node, default_config=default(node)) for node in graph.nodes))
     return replace(graph, problems=tuple(gaps.problems), import_previews=tuple(gaps.import_previews), nodes=tuple(
         replace(node, config_problem=refused.get(node.name),
-                keys_unknown=keys_unknown(node),
                 unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
                           *found.missing_reads.get(node.name, ())),
                 refused=(*gaps.refused.get(node.name, ()), *found.refused.get(node.name, ())),

@@ -276,8 +276,9 @@ class EMAUpdate(StatefulStep):
         self.last_momentum: float | None = None
 
     @override
-    def context_writes(self) -> dict[str, str]:
-        key = self.cfg.momentum_key
+    @classmethod
+    def writes(cls, cfg: Any) -> dict[str, str]:
+        key = cfg.momentum_key
         return {"momentum": key} if key is not None else {}
 
     @override

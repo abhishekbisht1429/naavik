@@ -536,17 +536,39 @@ The declarations drive the values:
   what a forgotten `return` gives), and a component that declares no writes
   must return `None`. Returning is the only way to write a key.
 
-A component whose keys come from its configuration overrides
-`context_reads()` / `context_writes()`, returning a mapping of *name* ->
-*key*: the name is the parameter (or output) the code uses, the key is where
-it lives in the context. The built-in `backward` does this for `loss_key`:
+A component whose keys depend on its settings defines a class method,
+`reads(cls, cfg)` or `writes(cls, cfg)`, instead of the decorator. It returns
+a mapping of *name* -> *key*: the name is the parameter (or output) the code
+uses, the key is where it lives in the context. The built-in `backward` does
+this for `loss_key`:
 
 ```python
-def context_reads(self):
-    return {"loss": self.cfg.loss_key}
+@classmethod
+def reads(cls, cfg):
+    return {"loss": cfg.loss_key}
 
 def run(self, session, loss): ...
 ```
+
+naavik calls it, with the parsed configuration `self.cfg` also is (`None`
+without a `config_schema`). There is no `self`, because the session canvas and
+`naavik validate` ask before anything is built: what a constructor sets does
+not exist yet. The same answer holds for the whole run.
+
+- **Settings asked at launch, or refused.** The canvas passes the settings
+  that can be read. Only a key that uses one of the others is unknown, and the
+  component's card says which setting that is.
+- **Keys that depend on a prerequisite's settings.** Take `dependency_cfgs`
+  too: `def reads(cls, cfg, dependency_cfgs)`, where
+  `dependency_cfgs["optimizer"]` is the `cfg` of the component given for
+  `optimizer`.
+- **One or the other.** A class with both `@reads` and `reads(cls, cfg)` is
+  refused, since only one could count.
+
+Overriding or calling `context_reads(self)` / `context_writes(self)`, the
+earlier form, is deprecated. It still works, with a warning. To move over,
+declare fixed keys with the decorators, or define the class method and replace
+`self.cfg` with `cfg`.
 
 The [generic steps](../reference/generic-steps.md) do it too, which is how
 several `compute#...` instances of one class are ordered. The execution graph

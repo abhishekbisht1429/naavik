@@ -5429,6 +5429,13 @@ export interface components {
             cadence: number | null;
             /** Keys Unknown */
             keys_unknown: string | null;
+            /**
+             * Keys At Launch
+             * @default false
+             */
+            keys_at_launch: boolean;
+            /** Order Unknown */
+            order_unknown: string | null;
             /** Cadence Unknown */
             cadence_unknown: boolean;
             /** Tier */
@@ -5440,6 +5447,11 @@ export interface components {
              * @default []
              */
             config_deprecations: string[];
+            /**
+             * Code Deprecations
+             * @default []
+             */
+            code_deprecations: string[];
             /**
              * Unfilled
              * @default []

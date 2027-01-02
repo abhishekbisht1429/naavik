@@ -142,8 +142,13 @@ class ExecutionNodeView(FromDomain):
     reads: list[ContextKeyView]
     writes: list[ContextKeyView]
     cadence: int | None
-    #: Why its context keys are not known without its constructor.
+    #: Why context keys of it are not known before it is built (`reads` and
+    #: `writes` hold those that are).
     keys_unknown: str | None
+    #: Nothing is wrong then: a launch gives the settings they depend on.
+    keys_at_launch: bool = False
+    #: Why a step's place in the run order is not known.
+    order_unknown: str | None = None
     cadence_unknown: bool
     #: A hook's tier (`outermost`, `default`): None for anything else.
     tier: str | None
@@ -153,6 +158,9 @@ class ExecutionNodeView(FromDomain):
     #: Each deprecated key its config writes, and what to do instead: it
     #: still works, so it is never a problem.
     config_deprecations: list[str] = []
+    #: What is deprecated in its code (how it says its context keys), and
+    #: what to do instead: it still works too.
+    code_deprecations: list[str] = []
     #: Why each dependency nothing fills is not (an edit's graph leaves it out).
     unfilled: list[str] = []
     #: Each dependency on what an import brings from a checkpoint not

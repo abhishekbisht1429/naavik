@@ -22,6 +22,7 @@ from naavik.components.dependencies import (
 )
 from naavik.components.edges import takes_part_in_iterations
 from naavik.components.execution_graph import ExecutionGraph
+from naavik.components.iteration_keys import refuse_second_declaration
 from naavik.components.graph import (
     GraphGaps,
     execution_graph_of,
@@ -989,6 +990,7 @@ def _context_keys(attribute: str, decorator: str, keys: tuple):
                 "iteration: a step in `run`, an iteration hook in its pre "
                 "(writes) and post (reads) callbacks."
             )
+        refuse_second_declaration(cls, decorator)
         existing = tuple(getattr(cls, attribute, ()))
         repeated = sorted(set(existing) & set(keys))
         if repeated or len(set(keys)) != len(keys):

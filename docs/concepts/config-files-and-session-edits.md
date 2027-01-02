@@ -142,7 +142,9 @@ There are two ways to get one:
 - **planned**: `naavik.session.plan_execution_graph(config)`, from a config
   alone. Each component's class is known and its constructor does not run.
   What a class declares (its `@reads` / `@writes`, dependencies, `call_every`)
-  is exact. A key a component works out only in its constructor is unknown:
+  is exact, and so is a key it works out from its settings (`reads(cls, cfg)`).
+  A key that depends on a setting asked at launch or refused, or that the
+  deprecated `context_reads()` takes from its constructor, is unknown:
   its node says why (`keys_unknown`), its `call_every` may be unknown
   (`cadence_unknown`), and a read nobody is seen to write is allowed while
   any key is unknown. `ExecutionGraph.planned` says which one you have.
@@ -325,8 +327,12 @@ the frames of each tier inside a band naming it. The run order is a
 and what it says, with the step's number on the cut, in the order the graph
 runs them (never reordered on the canvas). A number says where its step
 runs, lights its card when pointed at and shows it when clicked; it is
-ringed red when its step is. A step whose order is known only once its
-config reads is under an **Order pending** break, with a "?".
+ringed red when its step is. A step whose place is not known yet is under an
+**Order pending** break, with a "?" that says why: what it reads is not known,
+it reads a key that a step whose writes are not known may write, or it runs
+after such a step. The step whose keys are not known is marked **keys
+unknown**, and its card and the list of errors and warnings say why (a
+warning, unless a launch gives the setting they depend on).
 
 Every relation is drawn between **pins**:
 

@@ -1414,8 +1414,9 @@ class Backward(Step):
     """
 
     @override
-    def context_reads(self) -> dict[str, str]:
-        return {"loss": self.cfg.loss_key}
+    @classmethod
+    def reads(cls, cfg: BackwardConfig) -> dict[str, str]:
+        return {"loss": cfg.loss_key}
 
     @override
     def run(self, session: Session, loss: Any) -> None:
@@ -1634,13 +1635,13 @@ class OptimizerStep(Step):
     """Step the optimizer and its schedule on iterations that end a group."""
 
     @override
-    def context_reads(self) -> dict[str, str]:
+    @classmethod
+    def reads(cls, cfg: NoOptions, dependency_cfgs: Mapping[str, Any]) -> dict[str, str]:
         # A metric-driven schedule reads its metric here, so a session that
-        # never writes it is rejected when it is built.
-        if not self.has_dependency("optimizer"):
-            return {}
-        metric_key = self.get_dependency("optimizer").metric_key
-        return {} if metric_key is None else {"metric": metric_key}
+        # never writes it is rejected before it runs.
+        scheduler = getattr(dependency_cfgs.get("optimizer"), "lr_scheduler", None)
+        metric_key = None if scheduler is None else scheduler.get("metric_key")
+        return {} if metric_key is None else {"metric": metric_key.strip()}
 
     @override
     def run(self, session: Session, metric: Any = None) -> None:

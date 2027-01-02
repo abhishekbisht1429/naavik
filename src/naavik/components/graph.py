@@ -1,7 +1,7 @@
 from collections import deque
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from naavik.components.base import (
     Component,
@@ -15,7 +15,6 @@ from naavik.components.base import (
 )
 from naavik.components.edges import (
     EdgeKind,
-    context_keys,
     context_keys_of,
     context_mapping,
     declared_edges,
@@ -37,6 +36,7 @@ from naavik.components.execution_graph import (
     ImportedComponent,
     SessionRoleBinding,
 )
+from naavik.components.iteration_keys import SIDES, KeysNotKnown, planned_keys
 from naavik.components.naming import implementation_of
 
 if TYPE_CHECKING:
@@ -72,6 +72,60 @@ def _refuse(gaps: GraphGaps | None, error: Exception, *components) -> None:
         reasons = gaps.refused.setdefault(component.name, [])
         if str(error) not in reasons:
             reasons.append(str(error))
+
+
+class ComponentKeys:
+    """The context keys of a session's components. Of a live one, as the
+    session uses them. Of a planned one (its constructor not run), as its
+    class says them of the settings that can be read, worked out here once:
+    `unknown` says why the others are not known (instance name -> the side,
+    `reads` or `writes` -> why); with `gaps`, a refused answer is noted
+    there and leaves that side unknown."""
+
+    def __init__(self, components, *, planned: bool, binding_resolver, nodes_by_name, gaps: GraphGaps | None = None):
+        self.unknown: dict[str, dict[str, KeysNotKnown]] = {}
+        self._planned: dict[tuple[str, str], dict[str, str] | None] = {}
+        if not planned:
+            return
+        for component in components:
+            given = _planned_prerequisites(component, binding_resolver, nodes_by_name)
+            for side in SIDES:
+                self._planned[component.name, side] = self._worked_out(component, side, given, gaps)
+
+    def _worked_out(self, component, side: str, given: Mapping[str, Any], gaps) -> dict[str, str] | None:
+        try:
+            return planned_keys(component, side, lambda: context_mapping(component, side, given))
+        except KeysNotKnown as error:
+            self.unknown.setdefault(component.name, {})[side] = error
+        except REFUSALS as error:
+            _refuse(gaps, error, component)
+            self.unknown.setdefault(component.name, {})[side] = KeysNotKnown(str(error))
+        return None
+
+    def of(self, component, side: str) -> dict[str, str] | None:
+        """Name -> key; None: not known."""
+        planned = (component.name, side)
+        return self._planned[planned] if planned in self._planned else context_mapping(component, side)
+
+    def known(self, component, side: str) -> tuple[str, ...]:
+        """The keys alone, as far as they are known."""
+        return tuple((self.of(component, side) or {}).values())
+
+
+def _planned_prerequisites(component, binding_resolver, nodes_by_name) -> dict[str, Component]:
+    """The planned components `component` would be handed, by the name it
+    asks for each; one nothing fills is left out (that is said elsewhere)."""
+    given = {}
+    for edge in declared_edges(component):
+        if edge.kind is not EdgeKind.REQUIRES:
+            continue
+        try:
+            _, node = _resolve_to_node(binding_resolver, nodes_by_name, component, edge.asked)
+        except ComponentDependencyError:
+            continue
+        if node is not None:
+            given[edge.asked] = node
+    return given
 
 
 def _resolve_to_node(binding_resolver, nodes_by_name, consumer, name):
@@ -174,10 +228,10 @@ def topological_sort_components(
 
     `planned`: the components are planned, not built
     (`PlannedComponent.unconstructed_instance`): what a constructor would
-    set is not there, so a component whose context keys need it reads and
-    writes nothing here (`unknown_context_keys`), a cadence it would set is
-    not checked, and a read no known component writes is no error while any
-    component's keys are unknown."""
+    set is not there, so what a component reads or writes by it is not known
+    here (`ComponentKeys`), a cadence it would set is not checked, and a
+    read no known component writes is no error while any component's keys
+    are unknown."""
     # Imported lazily: diagnostics imports the registry, which imports graph.
     from naavik.components.diagnostics import (
         explain_missing_component,
@@ -213,10 +267,10 @@ def topological_sort_components(
 
     # Keys are what the session's instances declare; the registry-wide sort
     # has no instances, and unrelated classes may well share key names.
-    unknown = unknown_context_keys(selected_components, gaps) if planned else {}
-    context_keys = _checked_keys(
-        [component for component in selected_components if component.name not in unknown], gaps,
-    ) if session_scoped else {}
+    keys = ComponentKeys(selected_components, planned=planned, binding_resolver=binding_resolver,
+                         nodes_by_name=nodes_by_name, gaps=gaps)
+    unknown = keys.unknown
+    context_keys = _checked_keys(selected_components, keys, gaps) if session_scoped else {}
     writers = _checked_writers(nodes_by_name, context_keys, gaps)
 
     def order_edge(component, edge, writes, wrapped_targets) -> None:
@@ -375,7 +429,8 @@ def topological_sort_components(
                 check(component)
             except REFUSALS as error:
                 _refuse(gaps, error, component)
-        _reject_unplaced_steps(selected_components, prerequisites_graph, unknown,
+        # While some keys are unknown, a step with a key of its own may well be placed by them.
+        _reject_unplaced_steps(selected_components, prerequisites_graph, {*unknown, *context_keys} if unknown else (),
                                None if gaps is None else gaps.unplaced)
     if gaps is not None:
         _break_cycles(selected_components, prerequisites_graph, edge_reasons, gaps)
@@ -484,11 +539,12 @@ def _reject_step_cadence(step: Step) -> None:
     )
 
 
-def _reject_unplaced_steps(components, prerequisites_graph, unknown=(), noted: dict[str, str] | None = None) -> None:
+def _reject_unplaced_steps(components, prerequisites_graph, exempt=(), noted: dict[str, str] | None = None) -> None:
     """Refuse a step with no ordering edge to any other step when others have
     one: the sort would run it first -- before `backward` and the optimizer,
     whatever its place in the configuration -- with nothing saying so.
-    `noted` given: each such step's name -> why, instead of raised."""
+    `exempt`: the names of steps this cannot be told of. `noted` given: each
+    such step's name -> why, instead of raised."""
     steps = {component.id: component for component in components
              if isinstance(component, Step)}
     placed = set()
@@ -496,9 +552,8 @@ def _reject_unplaced_steps(components, prerequisites_graph, unknown=(), noted: d
         for prerequisite in prerequisites:
             if dependent in steps and prerequisite in steps:
                 placed.update((dependent, prerequisite))
-    # A step whose keys are unknown may well be placed by them.
     unplaced = [steps[step_id].name for step_id in steps
-                if step_id not in placed and steps[step_id].name not in unknown]
+                if step_id not in placed and steps[step_id].name not in exempt]
     if not placed or not unplaced:
         return
     message = (
@@ -531,19 +586,19 @@ def _add_execution_edge(
         edge_reasons.setdefault((target_id, source_id), "wrapped by")
 
 
-def _checked_keys(components, gaps: GraphGaps | None) -> dict:
+def _checked_keys(components, keys_of: ComponentKeys, gaps: GraphGaps | None) -> dict:
     """`context_keys_of`; with `gaps`, a component it refuses keeps the keys
     it declares when it can take part in an iteration, else has none."""
     if gaps is None:
-        return context_keys_of(components)
+        return context_keys_of(components, keys_of.of)
     keys: dict = {}
     for component in components:
         try:
-            keys.update(context_keys_of([component]))
+            keys.update(context_keys_of([component], keys_of.of))
         except REFUSALS as error:
             _refuse(gaps, error, component)
             if takes_part_in_iterations(component):
-                keys[component.name] = context_keys(component)
+                keys[component.name] = (keys_of.known(component, "reads"), keys_of.known(component, "writes"))
     return keys
 
 
@@ -627,7 +682,7 @@ def _add_read_edge(
         edge_reasons,
         *,
         planned: bool = False,
-        unknown: Mapping[str, str] | None = None,
+        unknown: Mapping[str, Any] | None = None,
         gaps: GraphGaps | None = None,
 ) -> None:
     """Order a step after the writer of a key it reads, after checking the
@@ -810,22 +865,22 @@ def execution_graph_of(
     def calls(pairs) -> tuple[ExecutionCall, ...]:
         return tuple(ExecutionCall(component.name, method) for component, method in pairs)
 
-    unknown = unknown_context_keys(ordered, gaps) if planned else {}
-    dataflow = _dataflow([component for component in [*ordered_hooks, *ordered_steps]
-                          if component.name not in unknown])
+    keys = ComponentKeys(ordered, planned=planned, binding_resolver=binding_resolver,
+                         nodes_by_name=nodes_by_name, gaps=gaps)
+    edges = _edges(ordered, binding_resolver, nodes_by_name, keys, frozenset() if gaps is None else gaps.unfilled)
+    order_unknown = _unknown_places(ordered_steps, edges, keys)
     return ExecutionGraph(
         session_type=session_type,
         max_iterations=max_iterations,
         epochs=epochs,
-        nodes=tuple(_node(component, binding_resolver, nodes_by_name, unknown.get(component.name))
+        nodes=tuple(_node(component, binding_resolver, nodes_by_name, keys, order_unknown.get(component.name))
                     for component in ordered),
-        edges=_edges(ordered, binding_resolver, nodes_by_name, unknown,
-                     frozenset() if gaps is None else gaps.unfilled),
+        edges=edges,
         role_bindings=role_bindings,
         consumer_bindings=consumer_bindings,
         imported=tuple(ImportedComponent(instance, entry)
                        for instance, entry in sorted((imported or {}).items())),
-        dataflow=dataflow,
+        dataflow=_dataflow([*ordered_hooks, *ordered_steps], keys),
         setup=calls([(component, "setup") for component in ordered_resources]
                     + [(component, "pre_session") for component in session_hooks]),
         pre_iteration=calls((component, "pre_iteration_callback") for component in iteration_hooks),
@@ -837,11 +892,47 @@ def execution_graph_of(
     )
 
 
-def _node(component, binding_resolver, nodes_by_name, keys_unknown: str | None) -> ExecutionNode:
+def _unknown_places(steps, edges, keys: ComponentKeys) -> dict[str, str]:
+    """Each planned step whose place in the run order is not known, and why:
+    what it reads is not and nothing else says what it runs after, it reads
+    a key that a step whose writes are not known may write, or it runs after
+    a step whose place is not known.
+    `steps`: in run order."""
+    unknown = keys.unknown
+    if not unknown or len(steps) < 2:
+        return {}
+    names = {step.name for step in steps}
+    after: dict[str, list[str]] = {name: [] for name in names}
+    for edge in edges:
+        if edge.kind in (EdgeKind.READS.value, EdgeKind.REQUIRES.value) and {edge.source, edge.target} <= names:
+            after[edge.source].append(edge.target)
+    written = {edge.asked for edge in edges if edge.kind == EdgeKind.READS.value}
+    may_write = [step.name for step in steps if "writes" in unknown.get(step.name, {})]
+    why: dict[str, str] = {}
+    for step in steps:
+        others = [name for name in may_write if name != step.name]
+        unwritten = [key for key in keys.known(step, "reads") if key not in written]
+        waits = next((name for name in after[step.name] if name in why), None)
+        own = unknown.get(step.name, {})
+        if "reads" in own and not after[step.name]:
+            why[step.name] = str(own["reads"])
+        elif others and unwritten:
+            why[step.name] = (f"It reads {' and '.join(map(repr, unwritten))}, and what {' and '.join(others)} "
+                              f"write{'s' if len(others) == 1 else ''} is not known yet.")
+        elif waits is not None:
+            why[step.name] = f"It runs after {waits}, whose place is not known yet."
+    return why
+
+
+def _said(unknown: Mapping[str, KeysNotKnown]) -> str:
+    return " ".join(dict.fromkeys(map(str, unknown.values())))
+
+
+def _node(component, binding_resolver, nodes_by_name, known: ComponentKeys, order_unknown: str | None) -> ExecutionNode:
+    unknown = known.unknown.get(component.name, {})
+
     def keys(side: str) -> tuple[ContextKey, ...]:
-        if keys_unknown is not None:
-            return ()
-        return tuple(ContextKey(name, key) for name, key in context_mapping(component, side).items())
+        return tuple(ContextKey(name, key) for name, key in (known.of(component, side) or {}).items())
 
     iteration_hook = isinstance(component, IterationHook)
 
@@ -861,13 +952,15 @@ def _node(component, binding_resolver, nodes_by_name, keys_unknown: str | None) 
         reads=keys("reads"),
         writes=keys("writes"),
         cadence=cadence if iteration_hook and is_valid_cadence(cadence := getattr(component, "call_every", None)) else None,
-        keys_unknown=keys_unknown,
+        keys_unknown=_said(unknown) if unknown else None,
+        keys_at_launch=bool(unknown) and all(reason.at_launch for reason in unknown.values()),
+        order_unknown=order_unknown,
         tier=tier.name.lower() if (tier := _hook_tier_of(component)) is not None else None,
         cadence_unknown=iteration_hook and not hasattr(component, "call_every"),
     )
 
 
-def _edges(components, binding_resolver, nodes_by_name, unknown,
+def _edges(components, binding_resolver, nodes_by_name, keys: ComponentKeys,
            unfilled: Collection[tuple[str, str]] = frozenset()) -> tuple[ExecutionEdge, ...]:
     """Every relation between the session's components, by instance name: a
     dependency to the instance its consumer is given, a read to the key's
@@ -875,14 +968,13 @@ def _edges(components, binding_resolver, nodes_by_name, unknown,
     several write, going past that, is read from those before its reader)."""
     writers: dict[str, list[str]] = {}
     for component in components:
-        if component.name not in unknown and takes_part_in_iterations(component):
-            for key in context_keys(component)[1]:
+        if takes_part_in_iterations(component):
+            for key in keys.known(component, "writes"):
                 writers.setdefault(key, []).append(component.name)
     place = {component.name: index for index, component in enumerate(components)}
     edges = []
     for component in components:
-        reads = () if component.name in unknown else context_keys(component)[0]
-        for edge in declared_edges(component, reads):
+        for edge in declared_edges(component, keys.known(component, "reads")):
             if (component.name, edge.asked) in unfilled:
                 continue
             if edge.kind is EdgeKind.READS:
@@ -930,36 +1022,17 @@ def _component_companions(
     return names
 
 
-def _dataflow(components) -> tuple[DataflowKey, ...]:
+def _dataflow(components, keys: ComponentKeys) -> tuple[DataflowKey, ...]:
     """Every declared iteration_context key, its writer and its readers."""
     writers: dict[str, str] = {}
     readers: dict[str, list[str]] = {}
     for component in components:
-        reads, writes = context_keys(component)
-        for key in writes:
+        for key in keys.known(component, "writes"):
             writers[key] = component.id
-        for key in reads:
+        for key in keys.known(component, "reads"):
             readers.setdefault(key, []).append(component.id)
     return tuple(DataflowKey(key, writers.get(key), tuple(readers.get(key, ())))
                  for key in sorted(set(writers) | set(readers)))
-
-
-def unknown_context_keys(components, gaps: GraphGaps | None = None) -> dict[str, str]:
-    """Of planned components (constructor not run), those whose context keys
-    are not known without it, and why: instance name -> the error asking
-    for them raised (an attribute only a constructor sets; with `gaps`, also
-    keys that are refused, noted there)."""
-    unknown = {}
-    for component in components:
-        try:
-            context_mapping(component, "reads")
-            context_mapping(component, "writes")
-        except AttributeError as error:
-            unknown[component.name] = f"{type(error).__name__}: {error}"
-        except REFUSALS as error:
-            _refuse(gaps, error, component)
-            unknown[component.name] = str(error)
-    return unknown
 
 
 def _has_cadence(component) -> bool:

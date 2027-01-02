@@ -420,9 +420,15 @@ function Chips({ node }: { node: CanvasNode }) {
           {node.changed} changed
         </Badge>
       )}
-      {(node.orderUnknown || node.keysUnknown) && (
-        <Badge size="xs" variant="outline" color="gray" title={node.orderUnknown ?? node.keysUnknown ?? undefined}>
-          {node.orderUnknown ? "order pending" : "keys unknown"}
+      {node.codeDeprecations && (
+        <Badge size="xs" variant="light" color="orange" tt="none" title={node.codeDeprecations.join("\n")}>
+          deprecated code
+        </Badge>
+      )}
+      {node.orderUnknown && <Badge size="xs" variant="outline" color="gray" title={node.orderUnknown}>order pending</Badge>}
+      {node.keysUnknown && (
+        <Badge size="xs" variant={node.keysAtLaunch ? "outline" : "light"} color={node.keysAtLaunch ? "gray" : "orange"} title={node.keysUnknown}>
+          keys unknown
         </Badge>
       )}
     </Group>

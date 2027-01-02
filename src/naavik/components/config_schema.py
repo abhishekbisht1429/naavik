@@ -202,6 +202,109 @@ def parse_component_config(
     return parsed
 
 
+class SettingNotKnown(Exception):
+    """A setting that cannot be read yet was used: `setting` says which, and
+    `at_launch` whether a launch gives it (nothing is wrong then)."""
+
+    def __init__(self, setting: "UnreadSetting"):
+        why = "is asked at launch" if setting.at_launch else "is missing, or cannot be read"
+        super().__init__(f"{setting.place}, which {why}")
+        self.at_launch = setting.at_launch
+
+
+class UnreadSetting:
+    """What stands for a setting that cannot be read yet, in a configuration
+    read as far as it can be (`readable_config`): any use of it raises
+    `SettingNotKnown`, so nothing is worked out from a value nobody gave."""
+
+    def __init__(self, place: str, *, at_launch: bool = False):
+        self.__dict__.update(place=place, at_launch=at_launch)
+
+    def __repr__(self) -> str:
+        return f"<{self.place}: not known yet>"
+
+    def __getattr__(self, name: str):
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)      # what Python itself looks for (copying it, say)
+        raise SettingNotKnown(self)
+
+    def _used(self, *args, **kwargs):
+        raise SettingNotKnown(self)
+
+    __bool__ = __str__ = __format__ = __hash__ = __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _used
+    __len__ = __iter__ = __contains__ = __getitem__ = __call__ = __int__ = __float__ = __index__ = _used
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = __truediv__ = __rtruediv__ = _used
+    __mod__ = __rmod__ = __floordiv__ = __rfloordiv__ = __neg__ = _used
+
+
+def readable_config(component_class: type, config: Any) -> tuple[Any, tuple[UnreadSetting, ...]]:
+    """`config` as far as it can be read into the component's
+    ``config_schema``, and the settings that cannot be: one asked at launch
+    (or what is, inside a mapping or list), missing, or refused. Each of
+    those is an `UnreadSetting`; a key the schema does not have is left out.
+    `config` that is no mapping at all leaves every setting unread. None
+    for a component without a schema.
+
+    Only for what must be told before the whole is known (the keys a planned
+    step reads): the schema's own checks (`__post_init__`) run when they can,
+    and decide nothing."""
+    from naavik.session.ask_at_launch import is_asked, place_text
+
+    schema = component_class.config_schema
+    if schema is None:
+        return None, ()
+    check_schema(component_class, schema)
+    values = {} if config is None else _plain(config) if isinstance(config, Mapping) else None
+    unread: list[UnreadSetting] = []
+
+    def not_read(place: str, at_launch: bool) -> UnreadSetting:
+        unread.append(UnreadSetting(place, at_launch=at_launch))
+        return unread[-1]
+
+    def marked(value: Any, at: tuple) -> Any:
+        if is_asked(value):
+            return not_read(place_text(at), True)
+        if isinstance(value, dict):
+            return {key: marked(item, (*at, key)) for key, item in value.items()}
+        if isinstance(value, list):
+            return [marked(item, (*at, index)) for index, item in enumerate(value)]
+        return value
+
+    def setting(field: Any) -> Any:
+        if values is None:
+            return not_read(field.name, is_asked(config))
+        if field.name not in values:
+            if field.default is not MISSING:
+                return field.default
+            return not_read(field.name, False) if field.default_factory is MISSING else field.default_factory()
+        value = _coerce(values[field.name], field.type)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")     # what a project's is only warned about, it is built with
+                _check_types(component_class, schema, {field.name: value}, but_asked=True)
+        except (TypeError, ValueError):
+            return not_read(field.name, False)
+        return _coerce(marked(values[field.name], (field.name,)), field.type)
+
+    def made() -> Any:
+        unread.clear()
+        settings = schema.__new__(schema)
+        for field in fields(schema):
+            if field.init:
+                object.__setattr__(settings, field.name, setting(field))
+        return settings
+
+    settings = made()
+    if hasattr(schema, "__post_init__"):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                settings.__post_init__()
+        except Exception:       # it needs what is not known, or refuses what is
+            settings = made()   # as written: nothing half done by it
+    return settings, tuple(unread)
+
+
 def _check_what_is_given(component_class: type, config: Mapping | None) -> None:
     """As `parse_component_config` of a config that leaves values to its
     launch: its keys, and each value against its field's annotation, inside

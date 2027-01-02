@@ -296,9 +296,18 @@ function ComponentDialog({
             onMove={onMove} onUndo={() => onUndoMove(node.id)} />
         )}
         {node.keysUnknown && (
-          <Text size="xs" c="dimmed">
-            What it reads and writes is known only once it is built: {node.keysUnknown}
-          </Text>
+          <Alert color={node.keysAtLaunch ? "gray" : "orange"} title="Not all it reads and writes is known yet">
+            <Text size="sm" style={{ overflowWrap: "anywhere" }}>{node.keysUnknown}</Text>
+          </Alert>
+        )}
+        {node.orderUnknown && node.orderUnknown !== node.keysUnknown && !node.problems?.includes(node.orderUnknown) && (
+          <Text size="sm" style={{ overflowWrap: "anywhere" }}>Order pending: {node.orderUnknown}</Text>
+        )}
+        {node.codeDeprecations && (
+          <Alert color="orange" title="Deprecated in its code">
+            {node.codeDeprecations.map((deprecation) => <Text key={deprecation} size="sm" style={{ overflowWrap: "anywhere" }}>{deprecation}.</Text>)}
+            <Text size="sm">It still works.</Text>
+          </Alert>
         )}
         {node.importedWith ? (
           <Group gap="xs" aria-label="Imported with">
@@ -1051,8 +1060,13 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     if (planned.error && !planned.error.problems.length) ofTheEdit(`Could not check this edit: ${issueSummary(planned.error.message)}`, planned.error.message);
   }
   for (const node of plannedGraph?.nodes ?? []) {
-    for (const message of [...(node.unavailable ?? []), ...(node.config_deprecations ?? [])]) {
+    for (const message of [...(node.unavailable ?? []), ...(node.config_deprecations ?? []), ...(node.code_deprecations ?? [])]) {
       issues.push({ severity: "warning", subject: fixName(node.name), message, onOpen: () => openInstance(node.name) });
+    }
+    // Where its settings are refused, that is the error to fix first.
+    if (node.keys_unknown && !node.config_problem) {
+      issues.push({ severity: node.keys_at_launch ? "unchecked" : "warning", subject: fixName(node.name), message: node.keys_unknown,
+        onOpen: () => openInstance(node.name) });
     }
   }
   // What an import whose checkpoint a launch gives is expected to bring (none of them to be had: warned of above).

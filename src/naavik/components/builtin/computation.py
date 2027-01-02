@@ -196,9 +196,10 @@ class LoadBatch(Step):
     """
 
     @override
-    def context_writes(self) -> dict[str, str]:
-        fields = self.cfg.fields
-        keys = (self.cfg.key,) if fields is None else tuple(fields)
+    @classmethod
+    def writes(cls, cfg: LoadBatchConfig) -> dict[str, str]:
+        fields = cfg.fields
+        keys = (cfg.key,) if fields is None else tuple(fields)
         return {key: key for key in keys}
 
     @override
@@ -322,16 +323,18 @@ class _CallStep(Step):
     # `self` and `session` are positional-only in `run`, so any key -- even
     # one named `session` -- is free to be one of them.
     @override
-    def context_reads(self) -> dict[str, str]:
+    @classmethod
+    def reads(cls, cfg: CallConfig) -> dict[str, str]:
         keys: list[str] = []
-        for arg in self.cfg.args:
+        for arg in cfg.args:
             keys.extend([arg] if isinstance(arg, str) else arg)
-        keys.extend(self.cfg.kwargs.values())
+        keys.extend(cfg.kwargs.values())
         return {key: key for key in dict.fromkeys(keys)}
 
     @override
-    def context_writes(self) -> dict[str, str]:
-        outputs = self.cfg.outputs
+    @classmethod
+    def writes(cls, cfg: CallConfig) -> dict[str, str]:
+        outputs = cfg.outputs
         keys = (outputs,) if isinstance(outputs, str) else tuple(outputs)
         return {key: key for key in keys}
 

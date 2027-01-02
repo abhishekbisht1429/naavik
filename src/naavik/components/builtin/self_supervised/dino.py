@@ -136,14 +136,16 @@ class DINOLoss(StatefulStep):
         return self._center.detach().clone()
 
     @override
-    def context_reads(self) -> dict[str, str]:
-        return {"student": self.cfg.student_key, "teacher": self.cfg.teacher_key}
+    @classmethod
+    def reads(cls, cfg: DINOLossConfig) -> dict[str, str]:
+        return {"student": cfg.student_key, "teacher": cfg.teacher_key}
 
     @override
-    def context_writes(self) -> dict[str, str]:
-        writes = {"loss": self.cfg.loss_key}
-        if self.cfg.metrics_key is not None:
-            writes["metrics"] = self.cfg.metrics_key
+    @classmethod
+    def writes(cls, cfg: DINOLossConfig) -> dict[str, str]:
+        writes = {"loss": cfg.loss_key}
+        if cfg.metrics_key is not None:
+            writes["metrics"] = cfg.metrics_key
         return writes
 
     @override

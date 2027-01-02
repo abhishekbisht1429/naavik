@@ -47,7 +47,7 @@ class _SessionBound:
     record outlives the prerequisites it describes.
     """
 
-    __slots__ = ("owner", "dependencies", "linked", "constructing", "consulted")
+    __slots__ = ("owner", "dependencies", "linked", "constructing", "consulted", "context_keys")
 
     def __init__(
             self,
@@ -59,6 +59,9 @@ class _SessionBound:
         self.linked: dict[str, Any] = {}
         self.constructing = False
         self.consulted: dict[str, None] = {}
+        #: What its class said its context keys are (`edges.context_mapping`):
+        #: side -> (the settings that was worked out from, the keys).
+        self.context_keys: dict[str, tuple[list, dict[str, str]]] = {}
 
     def belongs_to(self, component: Any) -> bool:
         return self.owner is not None and self.owner() is component
@@ -357,6 +360,10 @@ class ComponentMeta(CaptureInitMeta):
                 instance.__dict__[_CONSTRUCTOR_PREREQUISITES_ATTR] = tuple(
                     bound.consulted,
                 )
+        from naavik.components.iteration_keys import key_method_deprecations
+
+        for deprecation in key_method_deprecations(cls):
+            warnings.warn(deprecation, FutureWarning, stacklevel=2)
         return instance
 
     def __new__(mcls, name, bases, namespace):
@@ -377,6 +384,10 @@ class ComponentMeta(CaptureInitMeta):
                     setattr(cls, method_name, wrapper(namespace[method_name]))
 
         give_settings(cls)
+        if bases != (ABC,) and ("reads" in namespace or "writes" in namespace):
+            from naavik.components.iteration_keys import warn_of_ignored_members
+
+            warn_of_ignored_members(cls, stacklevel=2)
         return cls
 
 
@@ -497,28 +508,57 @@ class Component(ABC, metaclass=ComponentMeta):
         for deprecation in component_config_deprecations(type(self), config):
             warnings.warn(f"{self._component_name()}.{deprecation}", FutureWarning, stacklevel=2)
 
-    def context_reads(self) -> dict[str, str]:
-        """Return the `iteration_context` values this instance reads, as
-        parameter name -> context key.
+    @classmethod
+    def reads(cls, cfg: Any) -> Mapping[str, str]:
+        """The `iteration_context` values this component reads, as parameter
+        name -> context key: by default, what `@reads` declares.
 
         Each is passed to `run` (a step) or `post_iteration_callback` (a
         hook) as the keyword argument of that name. A step runs after the
-        step that writes each key. Override when a key comes from the
-        configuration rather than the class: the parameter name stays fixed
-        while the key it is filled from changes.
-        """
-        return {key: key for key in type(self).declared_reads}
+        step that writes each key. Define it, as a class method, when a key
+        depends on the configuration: the parameter name stays fixed while
+        the key it is filled from changes.
 
-    def context_writes(self) -> dict[str, str]:
-        """Return the `iteration_context` values this instance writes, as
-        output name -> context key, in the order a tuple result lists them.
+        `cfg` is the parsed configuration, as `self.cfg` is (None without a
+        `config_schema`). One that depends on a prerequisite's takes
+        `dependency_cfgs` too: the name asked for each -> its `cfg`. The
+        answer is worked out before the component is built, and holds for
+        the whole run.
+        """
+        return {key: key for key in cls.declared_reads}
+
+    @classmethod
+    def writes(cls, cfg: Any) -> Mapping[str, str]:
+        """The `iteration_context` values this component writes, as output
+        name -> context key, in the order a tuple result lists them: by
+        default, what `@writes` declares. Given what `reads` is.
 
         A step returns them from `run`; a hook from its pre-iteration
         callback, so they are there before any step runs. One output is the
         return value itself; several are a tuple in this order or a mapping
-        by output name. Override when a key comes from the configuration.
+        by output name.
         """
-        return {key: key for key in type(self).declared_writes}
+        return {key: key for key in cls.declared_writes}
+
+    def context_reads(self) -> dict[str, str]:
+        """Deprecated. Define `reads` (or declare `@reads`) instead of
+        overriding it; the session's execution graph says what a component
+        reads (`session.describe_execution_graph()`)."""
+        return self._former_context_keys("reads")
+
+    def context_writes(self) -> dict[str, str]:
+        """Deprecated, as `context_reads` is: define `writes`."""
+        return self._former_context_keys("writes")
+
+    def _former_context_keys(self, side: str) -> dict[str, str]:
+        from naavik.components.iteration_keys import from_settings
+
+        warnings.warn(
+            f"context_{side}() is deprecated: define {side}(cls, cfg) to say what a component {side}; "
+            "session.describe_execution_graph() says it of a session's",
+            FutureWarning, stacklevel=3,
+        )
+        return dict(from_settings(self, side, _given_prerequisites(self) or {}))
 
     @classmethod
     def _component_name(cls) -> str:
@@ -579,6 +619,16 @@ class Component(ABC, metaclass=ComponentMeta):
         )
         # Past `_Settings`, whose checks are for the component's own code.
         self.__dict__["_cfg"] = parse_component_config(type(self), config)
+
+    def _read_config_as_far(self, config: Any) -> None:
+        """Note what of `config` can be read, for a planned component whose
+        configuration cannot all be: what says its context keys is given it
+        (`iteration_keys.settings_of`); ``self.cfg`` stays unset."""
+        from naavik.components.config_schema import readable_config
+
+        if type(self).config_schema is None:
+            return
+        self.__dict__["_readable_cfg"], self.__dict__["_unread_settings"] = readable_config(type(self), config)
 
     @property
     def _linked_components(self) -> dict[str, "Resource"]:

@@ -63,7 +63,7 @@ def _store_writes(session: "Session", writer, result: Any, callback: str) -> Non
             raise RuntimeError(
                 f"{shown} returned {_describe_result(result)}, but declares "
                 "no iteration_context writes. Declare them with "
-                "@writes(...) (or in context_writes()), or return None."
+                "@writes(...) (or in writes(cls, cfg)), or return None."
             )
         return
     names = list(outputs)

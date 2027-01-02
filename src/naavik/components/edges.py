@@ -23,8 +23,11 @@ from naavik.components.base import (
     Resource,
     Step,
     _given_prerequisites,
+    _session_bound,
 )
 from naavik.components.config import DEPENDENCY_BINDINGS_KEY
+from naavik.components.config_schema import SettingNotKnown, UnreadSetting
+from naavik.components.iteration_keys import from_settings, key_method, settings_of
 from naavik.components.naming import (
     has_imported_suffix,
     implementation_of,
@@ -305,6 +308,9 @@ def recorded_wiring(components_state: Mapping[str, Mapping]) -> dict:
 ContextKeys = Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]]
 """Component name -> (keys it reads, keys it writes)."""
 
+KeysOf = Callable[[Any, str], Mapping[str, str] | None]
+"""(component, "reads" or "writes") -> its keys by name, or None: not known yet."""
+
 
 def takes_part_in_iterations(component: Any) -> bool:
     """Whether a component runs inside each iteration and can pass values:
@@ -350,25 +356,47 @@ def _describe(component: Any) -> str:
     return getattr(component, "id", type(component).__name__)
 
 
-def context_mapping(component: Any, side: str) -> dict[str, str]:
+def context_mapping(component: Any, side: str, dependencies: Mapping[str, Any] | None = None) -> dict[str, str]:
     """What `component` reads (`side="reads"`) or writes, as name -> key,
     validated.
 
     A class answers with its declarations, where the name is the key; an
-    instance with `context_reads()` / `context_writes()`, which
-    configuration can change.
+    instance with what its class's `reads(cls, cfg)` / `writes(cls, cfg)`
+    says of its configuration (`naavik.components.iteration_keys`), worked
+    out once for the settings it has, or with its own `context_reads()` /
+    `context_writes()`, the earlier form, asked each time. `dependencies`:
+    its prerequisites, by the name it asks for each (default: those its
+    session gave it).
     """
     if isinstance(component, type):
         declared = getattr(component, f"declared_{side}", ())
         return {key: key for key in declared}
-    mapping = getattr(component, f"context_{side}")()
-    method = f"context_{side}()"
+    method = key_method(component, side)
+    if method != side:
+        return _valid_mapping(component, f"{method}()", getattr(component, method)())
+    if dependencies is None:
+        dependencies = _given_prerequisites(component) or {}
+    settings = [settings_of(component), *map(settings_of, dependencies.values())]
+    worked_out = _session_bound(component).context_keys
+    kept = worked_out.get(side)
+    if (kept is None or len(kept[0]) != len(settings)
+            or any(now is not then for now, then in zip(settings, kept[0]))):
+        kept = (settings, _valid_mapping(component, f"{side}()", from_settings(component, side, dependencies)))
+        worked_out[side] = kept
+    return dict(kept[1])
+
+
+def _valid_mapping(component: Any, method: str, mapping: Any) -> dict[str, str]:
+    """`mapping`, what `component`'s `method` answered, when it is one of
+    names to keys, each key once."""
     if not isinstance(mapping, Mapping):
         raise TypeError(
             f"{_describe(component)}.{method} must return a mapping of "
             f"name -> iteration_context key; got {mapping!r}"
         )
     for name, key in mapping.items():
+        if isinstance(key, UnreadSetting):
+            raise SettingNotKnown(key)
         if not isinstance(name, str) or not name:
             raise ValueError(
                 f"{_describe(component)}.{method} names must be non-empty "
@@ -455,7 +483,7 @@ def check_callback_signature(component: Any, reads: Iterable[str]) -> None:
             f"{'is' if len(colliding) == 1 else 'are'} also the name of "
             f"a parameter the session fills positionally: {shown}{signature}. "
             "Passing the read by keyword would give that parameter two "
-            "values. Take the read under another name (context_reads() "
+            "values. Take the read under another name (reads(cls, cfg) "
             "returning e.g. {'value': 'session'}), or make those parameters "
             "positional-only: run(self, session, /, **values)."
         )
@@ -491,26 +519,27 @@ def check_callback_signature(component: Any, reads: Iterable[str]) -> None:
         raise TypeError(
             f"{shown} has parameters {undeclared} that nothing fills: only "
             "declared reads are passed. Declare them with @reads(...) (or in "
-            f"context_reads()), or give them defaults. Declared reads: {reads}."
+            f"reads(cls, cfg)), or give them defaults. Declared reads: {reads}."
         )
 
 
-def context_keys_of(components: Iterable[Component]) -> dict:
-    """The keys each component reads and writes, validated.
+def context_keys_of(components: Iterable[Component], keys_of: KeysOf = context_mapping) -> dict:
+    """The keys each component reads and writes, validated. `keys_of`: who
+    says them, None for what is not known yet (a planned component's).
 
     Only steps and iteration hooks take part in an iteration, so any other
     component declaring keys -- through `@reads`/`@writes` on a base class,
-    or by overriding `context_reads()` -- is rejected here, where every
+    or by defining `reads(cls, cfg)` -- is rejected here, where every
     use of the keys starts. A participant's callback is checked against the
     reads it declares here too, so a mismatch surfaces when the session is
     built.
     """
     keys = {}
     for component in components:
-        read_names = list(context_mapping(component, "reads"))
-        reads, writes = context_keys(component)
-        if takes_part_in_iterations(component):
-            check_callback_signature(component, read_names)
+        read, written = keys_of(component, "reads"), keys_of(component, "writes")
+        if read is not None and takes_part_in_iterations(component):
+            check_callback_signature(component, list(read))
+        reads, writes = tuple((read or {}).values()), tuple((written or {}).values())
         if not reads and not writes:
             continue
         if not takes_part_in_iterations(component):
@@ -552,6 +581,7 @@ __all__ = [
     "ContextKeys",
     "Edge",
     "EdgeKind",
+    "KeysOf",
     "Wiring",
     "check_callback_signature",
     "context_keys",

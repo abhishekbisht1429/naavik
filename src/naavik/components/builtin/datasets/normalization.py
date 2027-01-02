@@ -96,12 +96,14 @@ class NormalizeImages(Step):
         self._statistics: tuple[torch.Tensor, torch.Tensor] | None = None
 
     @override
-    def context_reads(self) -> dict[str, str]:
-        return {self.cfg.input: self.cfg.input}
+    @classmethod
+    def reads(cls, cfg: Any) -> dict[str, str]:
+        return {cfg.input: cfg.input}
 
     @override
-    def context_writes(self) -> dict[str, str]:
-        return {self.cfg.output: self.cfg.output}
+    @classmethod
+    def writes(cls, cfg: Any) -> dict[str, str]:
+        return {cfg.output: cfg.output}
 
     @override
     def run(self, session: Session, /, *args: Any, **reads: Any) -> Any:
