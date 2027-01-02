@@ -131,9 +131,9 @@ function withRows(mission: Mission, job: string, index: number, field: RowField,
   return withRecipeKey(mission, job, index, field, rows.length ? rows : undefined);
 }
 
-/** A new row, with no address yet (the preview says so until one is picked). */
+/** A new row, with no address and no value yet (the preview says so until both are given). */
 export function withRowAdded(mission: Mission, job: string, index: number, field: RowField): Mission {
-  return withRows(mission, job, index, field, (rows) => [...rows, field === "vary" ? { path: "", values: [] } : { path: "", value: null }]);
+  return withRows(mission, job, index, field, (rows) => [...rows, field === "vary" ? { path: "", values: [] } : { path: "" }]);
 }
 
 export function withRowRemoved(mission: Mission, job: string, index: number, field: RowField, row: number): Mission {
@@ -267,7 +267,7 @@ export function unanswered(recipe: Recipe, asked: MissionAddress[]): MissionAddr
   for (const field of ["overrides", "vary"] as const) {
     for (const row of rowsOf(recipe, field)) {
       const address = addressOfRow(row);
-      if (address) given.add(placeKey(address));
+      if (address && isGiven(row, field)) given.add(placeKey(address));
     }
   }
   if (isRecord(recipe.from_mission)) {
@@ -289,11 +289,20 @@ export function withRowAddress(mission: Mission, job: string, index: number, fie
   );
 }
 
-/** Row `row` with `key` (`value` or `values`) set. */
+/** Whether a row says its value yet (an override's, or that it removes the place; the values of a vary row). */
+export function isGiven(row: Record<string, unknown>, field: RowField): boolean {
+  return field === "vary" ? Array.isArray(row.values) && row.values.length > 0 : row.value !== undefined || row.remove === true;
+}
+
+/** Row `row` with its value (a vary row's values) set; `undefined`: none given. */
 export function withRowValue(mission: Mission, job: string, index: number, field: RowField, row: number,
   value: unknown): Mission {
   const key = field === "vary" ? "values" : "value";
-  return withRows(mission, job, index, field, (rows) => rows.map((item, at) => (at === row ? { ...item, [key]: value } : item)));
+  return withRows(mission, job, index, field, (rows) => rows.map((item, at) => {
+    if (at !== row) return item;
+    const { [key]: _before, ...rest } = item;
+    return value === undefined ? (field === "vary" ? { ...rest, values: [] } : rest) : { ...rest, [key]: value };
+  }));
 }
 
 /** A row's address as the bridge's addresses are (`{component, path}`):
@@ -340,19 +349,6 @@ export function valueOf(text: string): unknown {
   } catch {
     return text;
   }
-}
-
-/** A vary row's values from what was typed: a JSON list (`[1, 2]`), or
- * values separated by commas (`1, 2`, `relu, gelu`), each read as `valueOf`. */
-export function valuesOf(text: string): unknown[] {
-  const read = valueOf(text);
-  if (Array.isArray(read)) return read;
-  if (text.trim() === "") return [];
-  return text.split(",").map((item) => valueOf(item.trim()));
-}
-
-export function valuesText(values: unknown): string {
-  return Array.isArray(values) ? values.map(valueText).join(", ") : valueText(values);
 }
 
 /** The problems located at `[...prefix]` exactly, or (`within`) anywhere below it. */

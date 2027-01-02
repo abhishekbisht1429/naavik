@@ -11,6 +11,7 @@ file or `.git/`, and an existing file only when it is a session file and
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 from collections.abc import Callable
@@ -262,8 +263,8 @@ class PlaceAddress(ApiModel):
     #: The keys and list positions to the place, as the session's tree has them.
     at: list[str | int]
     address: MissionAddress
-    #: The JSON Schema of the value there, for a place holding a single value whose
-    #: field is known (a component's parameter, an import's checkpoint); None otherwise.
+    #: The JSON Schema of the value there, where its field is known (a component's parameter,
+    #: an import's checkpoint); None otherwise.
     field_schema: dict[str, Any] | None = None
     #: The session file leaves the value there to its launch (`ask_at_launch`): a mission's recipe
     #: gives it by an override or a vary, a launch of the file by itself asks for it.
@@ -301,7 +302,7 @@ def session_addresses(path: str, request: Request):
         if at and (found := addresses.address_of(session, at, by_position=asked)) is not None:
             schema = schema_of(at)
             places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json()),
-                                       field_schema=None if isinstance(value, (dict, list)) else schema,
+                                       field_schema=schema,
                                        asked=asked, deprecated=(schema or {}).get(DEPRECATION_KEYWORD)))
         if isinstance(value, dict):
             for key, item in value.items():
@@ -343,15 +344,29 @@ def _field_schemas(session: Any, root) -> Callable[[tuple], dict | None]:
             return dict(checkpoint)
         for found in components:
             if at[:len(found.path)] == found.path and len(at) > len(found.path):
-                return _schema_at(schemas.get(found.component), at[len(found.path):])
+                return _schema_at(schemas.get(found.component), at[len(found.path):], _inside(session, found.path))
         return None
 
     return schema_of
 
 
-def _schema_at(root: dict | None, path) -> dict | None:
-    """The schema at `path` (keys, and list items picked by a selector) in the schema `root`, its references
-    followed and what is inside `X | None` being X's; None when it has none there."""
+def _inside(value: Any, at: tuple) -> Any:
+    """What `value` holds at the place `at`; None when nothing is there."""
+    for key in at:
+        try:
+            value = value[key]
+        except (KeyError, IndexError, TypeError):
+            return None
+    return value
+
+
+def _schema_at(root: dict | None, path: tuple, entry: Any) -> dict | None:
+    """The schema at `path` (keys and list positions) in the schema `root`, of a component whose entry is
+    `entry`: its references followed, what is inside `X | None` being X's, and the arguments of a class being
+    those of the class the entry names beside them; None when it has none there. One that still refers to the
+    definitions of `root` (`$ref`) has them too, so it can be read by itself."""
+    from naavik.components.json_schema import CLASS_ARGUMENTS_KEYWORD
+
     def followed(node):
         reference = node.get("$ref") if isinstance(node, dict) else None
         if isinstance(reference, str) and reference.startswith("#/$defs/"):
@@ -359,16 +374,29 @@ def _schema_at(root: dict | None, path) -> dict | None:
         return node
 
     node = root
-    for segment in path:
+    for depth, segment in enumerate(path):
         node = followed(node)
         if isinstance(node, dict):
             kinds = [kind for kind in map(followed, node.get("anyOf") or ()) if kind != {"type": "null"}]
             node = kinds[0] if len(kinds) == 1 else node
         if not isinstance(node, dict):
             return None
-        node = (node.get("properties") or {}).get(segment) if isinstance(segment, str) else node.get("items")
+        if isinstance(segment, int):
+            node = node.get("items")
+            continue
+        of_any = node.get("additionalProperties")
+        node = (node.get("properties") or {}).get(segment) or (of_any if isinstance(of_any, dict) else None)
+        classes = node.get(CLASS_ARGUMENTS_KEYWORD) if isinstance(node, dict) else None
+        if classes:
+            named = _inside(entry, (*path[:depth], classes["named_by"]))
+            chosen = classes["classes"].get(named) if isinstance(named, str) else None
+            node = {**(chosen or {key: value for key, value in node.items() if key != CLASS_ARGUMENTS_KEYWORD}),
+                    **{key: node[key] for key in ("description",) if key in node}}
     node = followed(node)
-    return {key: value for key, value in node.items() if key != "$defs"} if isinstance(node, dict) else None
+    if not isinstance(node, dict):
+        return None
+    definitions = {"$defs": root["$defs"]} if "$defs" in root and '"$ref"' in json.dumps(node) else {}
+    return {**{key: value for key, value in node.items() if key != "$defs"}, **definitions}
 
 
 class LaunchDefaults(Reported):

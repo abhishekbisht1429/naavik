@@ -33,6 +33,10 @@ test("a recipe gives an asked place by an override, a vary, or where it writes t
   expect(unanswered({ name: "r" }, asked)).toEqual(asked);
   expect(unanswered({ name: "r", overrides: [{ component: "optimizer", path: "kwargs.lr", value: 0.1 }] }, asked)).toEqual([CHECKPOINT]);
   expect(unanswered({ name: "r", vary: [{ component: "optimizer", path: ["kwargs", "lr"], values: [0.1, 0.01] }] }, asked)).toEqual([CHECKPOINT]);
+  // A row that gives no value yet gives nothing; null is a value.
+  expect(unanswered({ name: "r", overrides: [{ component: "optimizer", path: "kwargs.lr" }] }, asked)).toEqual(asked);
+  expect(unanswered({ name: "r", vary: [{ component: "optimizer", path: "kwargs.lr", values: [] }] }, asked)).toEqual(asked);
+  expect(unanswered({ name: "r", overrides: [{ component: "optimizer", path: "kwargs.lr", value: null }] }, asked)).toEqual([CHECKPOINT]);
   // The checkpoint goes where an analysis session loads its model unless the recipe says where.
   expect(unanswered({ name: "r", from_mission: { id: "m" } }, asked)).toEqual([LR]);
   expect(unanswered({ name: "r", from_mission: { id: "m", into: { component: "optimizer", path: "kwargs.lr" } } }, asked)).toEqual([CHECKPOINT]);
@@ -61,8 +65,50 @@ test("the builder tells a recipe what the session asks, and Override it or Vary 
   expect(asked.getByText("optimizer: kwargs.lr")).toBeTruthy();
   expect(asked.queryByText(/rng_seed/)).toBeNull();
   fireEvent.click(asked.getByRole("button", { name: "Vary optimizer: kwargs.lr in recipe 1 of run" }));
-  // Its row is there, for that place, its values to type; given, the recipe is told nothing more.
-  expect(await screen.findByLabelText("Vary 1 of recipe 1 in run: values")).toBeTruthy();
+  // Its row is there, for that place, its values to type: until they are, the place is still asked.
+  const values = await screen.findByLabelText("Vary 1 of recipe 1 in run: values");
   expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Vary 1 of recipe 1 in run: address" }).value).toBe("optimizer: kwargs.lr");
+  expect(asked.getByText("give its value below")).toBeTruthy();
+  expect(asked.queryByRole("button")).toBeNull();
+  expect(screen.getByText("No values given yet")).toBeTruthy();
+  fireEvent.change(values, { target: { value: "0.1, 0.01" } });
   await waitFor(() => expect(screen.queryByLabelText("Asked at launch in recipe 1 of run")).toBeNull());
+  expect(screen.queryByText("No values given yet")).toBeNull();
+});
+
+test("a mapping that is asked is given in its own fields in the builder, and nothing is written for it before", async () => {
+  const GROUP: MissionAddress = { component: "model", path: ["head"] };
+  const schema = { type: "object", required: ["width"], properties: { width: { type: "integer" }, bias: { type: "boolean", default: true } } };
+  const bridge = fakeBridge((url) => {
+    if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/work/repo" });
+    if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
+    if (url.pathname === "/api/v1/campaigns") return json([]);
+    if (url.pathname === `/api/v1/session-addresses/${BASE}`)
+      return json({ path: BASE, places: [{ ...place(["model", "head"], GROUP, true), field_schema: schema }] });
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    return undefined;
+  });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/new?from=${BASE}&openedFrom=session`] }) });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Override model: head in recipe 1 of run" }));
+  const row = within(await screen.findByRole("group", { name: "Override 1 of recipe 1 in run: value" }));
+  const overrides = () => {
+    const last = bridge.sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview").at(-1)?.body as { mission: Mission } | undefined;
+    return (last?.mission.jobs as Record<string, { recipes: { overrides?: unknown }[] }> | undefined)?.run?.recipes[0]?.overrides;
+  };
+  await waitFor(() => expect(overrides()).toEqual([{ component: "model", path: ["head"] }]));
+  fireEvent.click(row.getByRole("button", { name: "Add fields for head" }));
+  const width = row.getByRole("textbox", { name: "head.width" });
+  fireEvent.change(width, { target: { value: "8" } });
+  fireEvent.blur(width);
+  await waitFor(() => expect(overrides()).toEqual([{ component: "model", path: ["head"], value: { width: 8 } }]));
+  expect(screen.queryByLabelText("Asked at launch in recipe 1 of run")).toBeNull();
 });

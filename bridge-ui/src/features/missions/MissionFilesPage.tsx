@@ -33,12 +33,14 @@ import {
   type AgainRecipe, withAgainRecipe,
   addressKey,
   addressLabel,
+  addressOfRow,
   afterOf,
   baseFileOf,
   type CheckpointRule,
   checkpointText,
   jobsOf,
   launchOnly,
+  placeKey,
   type Mission,
   type MissionAddress,
   type Problem,
@@ -99,19 +101,21 @@ function AfterField({ mission, problems, change }: { mission: Mission; problems:
 }
 
 /** What the session file asks at launch and a recipe does not give yet: each with the two ways to give it,
- * which add its row (a checkpoint place's row has its picker). Nothing when all are given. */
+ * which add its row, where its value is then entered. Nothing when all are given. */
 function AskedPlaces({ job, index, recipe, asked, change }: {
   job: string; index: number; recipe: Recipe; asked: MissionAddress[]; change: Change;
 }) {
   const left = unanswered(recipe, asked);
   if (left.length === 0) return null;
+  const begun = new Set((["overrides", "vary"] as const).flatMap((field) => rowsOf(recipe, field))
+    .map(addressOfRow).filter((address) => address !== null).map(placeKey));
   return (
     <Alert color="cyan" p="xs" title="Asked at launch by the session file" aria-label={`Asked at launch in recipe ${index + 1} of ${job}`}>
       <Stack gap={4}>
         {left.map((address) => (
           <Group key={addressKey(address)} gap="xs" wrap="nowrap">
             <Text size="xs" ff="monospace" style={{ flex: 1 }}>{addressLabel(address)}</Text>
-            {(["overrides", "vary"] as const).map((field) => (
+            {begun.has(placeKey(address)) ? <Text size="xs">give its value below</Text> : (["overrides", "vary"] as const).map((field) => (
               <Button key={field} size="compact-xs" variant="light" tt="none"
                 aria-label={`${field === "vary" ? "Vary" : "Override"} ${addressLabel(address)} in recipe ${index + 1} of ${job}`}
                 onClick={() => change((mission) => withRowFor(mission, job, index, field, address))}>

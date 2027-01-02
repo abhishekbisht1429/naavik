@@ -1,19 +1,21 @@
 /** A recipe's overrides and vary rows, as forms: each row an address picked
- * from the session's places and its value (a vary row's values) typed, a
- * checkpoint place's chosen. The mission builder's (a recipe of a job of its
+ * from the session's places and its value (a vary row's values), entered as
+ * that place's field is: typed or chosen beside it, a mapping or a list in
+ * its own fields below. The mission builder's (a recipe of a job of its
  * draft), and the rows of a session launched by itself (the one recipe of
  * its generated mission). */
 
-import { ActionIcon, Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Button, Group, Select, Stack, Text } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 
 import type { Model } from "../../api/models";
-import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
-import { isCheckpointField } from "../checkpoints/references";
+import { ReferenceNote } from "../checkpoints/CheckpointPicker";
 import type { Schema } from "../configs/session";
+import { kindOfField } from "../configs/typedValue";
+import { ValueField, ValuesField } from "../configs/ValueField";
 import {
-  addressKey, addressLabel, addressOfRow, launchOnly, type Mission, type MissionAddress, type Problem, problemsAt, type RowField, rowPlace,
-  valueOf, valuesOf, valuesText, valueText, withRowAdded, withRowAddress, withRowRemoved, withRowValue,
+  addressKey, addressLabel, addressOfRow, isGiven, launchOnly, type Mission, type MissionAddress, type Problem, problemsAt, type RowField, rowPlace,
+  withRowAdded, withRowAddress, withRowRemoved, withRowValue,
 } from "./draft";
 
 export type Change = (change: (mission: Mission) => Mission) => void;
@@ -87,38 +89,18 @@ export function placeKinds(places: Model<"PlaceAddress">[], campaign: string | n
   };
 }
 
-/** A row's value (a vary row's values) as typed; a checkpoint place's chosen too (`ChooseCheckpoint`: a vary
- * row's several, an experiment each). */
+/** A row's value, or a vary row's values, entered as the place's field is (`ValueField`). */
 function RowValue({ field, row, label, kinds, onValue }: {
   field: RowField; row: Record<string, unknown>; label: string; kinds: PlaceKinds; onValue: (value: unknown) => void;
 }) {
-  // Drawn again with what was chosen: the box keeps what is typed in it, not what the row holds.
-  const [chosen, setChosen] = useState(0);
   const address = addressOfRow(row);
-  const checkpoint = address !== null && isCheckpointField(kinds.schemas.get(addressKey(address)));
-  const text = field === "vary" ? valuesText(row.values) : valueText(row.value);
-  return (
-    <>
-      <TextInput
-        key={chosen}
-        size="xs"
-        aria-label={label}
-        placeholder={field === "vary" ? "1, 2, 3" : "value"}
-        defaultValue={text}
-        onChange={(event) => {
-          const typed = event.currentTarget.value;
-          onValue(field === "vary" ? valuesOf(typed) : valueOf(typed));
-        }}
-      />
-      {checkpoint && (
-        <ChooseCheckpoint address={label} current={field === "vary" ? "" : text} several={field === "vary"} campaign={kinds.campaign}
-          onPick={(texts) => {
-            onValue(field === "vary" ? texts : texts[0]);
-            setChosen((count) => count + 1);
-          }} />
-      )}
-    </>
-  );
+  const last = address?.path[address.path.length - 1];
+  const of = {
+    label, schema: address ? kinds.schemas.get(addressKey(address)) : undefined, campaign: kinds.campaign,
+    name: typeof last === "string" ? last : undefined,
+  };
+  return field === "vary" ? <ValuesField {...of} value={row.values as unknown[] | undefined} onValue={onValue} />
+    : <ValueField {...of} value={row.value} onValue={onValue} />;
 }
 
 /** The rows of one kind (`field`) of the recipe `index` of the job `job` of a mission draft, changed by `change`. */
@@ -147,9 +129,16 @@ export function Rows({ job, index, field, rows, places, kinds, problems, change,
         const name = `${at}:${rows.length}`;
         const address = addressOfRow(row);
         const deprecation = address && kinds.deprecations.get(addressKey(address));
+        const below = address !== null && kindOfField(kinds.schemas.get(addressKey(address))).fields;
+        // Of another place picked: entered afresh, in the fields that one has.
+        const value = (
+          <RowValue key={address ? addressKey(address) : "none"} field={field} row={row} kinds={kinds}
+            label={`${what} ${at + 1}${of}: ${field === "vary" ? "values" : "value"}`}
+            onValue={(next) => change((mission) => withRowValue(mission, job, index, field, at, next))} />
+        );
         return (
           <Stack key={name} gap={2}>
-            <Group gap="xs" wrap="nowrap">
+            <Group gap="xs" wrap="nowrap" align="flex-start">
               <AddressPicker
                 places={places}
                 address={address}
@@ -157,9 +146,7 @@ export function Rows({ job, index, field, rows, places, kinds, problems, change,
                 label={`${what} ${at + 1}${of}: address`}
                 onPick={(address) => change((mission) => withRowAddress(mission, job, index, field, at, address))}
               />
-              <RowValue field={field} row={row} kinds={kinds}
-                label={`${what} ${at + 1}${of}: ${field === "vary" ? "values" : "value"}`}
-                onValue={(value) => change((mission) => withRowValue(mission, job, index, field, at, value))} />
+              {row.remove === true ? <Text size="xs" c="dimmed" pt={6} style={{ flex: 1 }}>taken out of the session</Text> : !below && value}
               <ActionIcon
                 size="sm"
                 variant="subtle"
@@ -170,6 +157,8 @@ export function Rows({ job, index, field, rows, places, kinds, problems, change,
                 ×
               </ActionIcon>
             </Group>
+            {below && row.remove !== true && value}
+            {address && !isGiven(row, field) && <Text size="xs" c="orange">{field === "vary" ? "No values given yet" : "No value given yet"}</Text>}
             {field === "overrides" && typeof row.value === "string" && <ReferenceNote text={row.value} />}
             {deprecation && <Text size="xs" c="orange">deprecated: {deprecation}</Text>}
             <Problems problems={problemsAt(problems, rowPlace(job, index, field, at), true)} />

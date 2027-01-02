@@ -80,6 +80,9 @@ export interface FormProps {
   root?: Path;
   rootSchema?: Schema;
   showDependencyWiring?: boolean;
+  /** What is drawn is a value given by itself (`OneField`), in no file: nothing to reset it to, to open, or to leave to
+   * the launch. */
+  standalone?: boolean;
   onSelect: (path: Path) => void;
   onOverride: (override: Override) => void;
   onReset: (address: string) => void;
@@ -146,7 +149,7 @@ function Meta({ props, path, scalar, schema }: { props: FormProps; path: Path; s
   const defaultText = schema && "default" in schema ? scalarOf(schema.default)?.text ?? JSON.stringify(schema.default) : null;
   return (
     <Group gap={6}>
-      {overridden && (
+      {overridden && !props.standalone && (
         <Text size="xs" c="dimmed">
           base: {base ? (base.kind === "scalar" ? base.text : yamlOf(base)) : "not set"}
         </Text>
@@ -195,17 +198,47 @@ export function AskAtLaunch({ address, onAsk }: { address: string; onAsk: () => 
   );
 }
 
+/** The button that leaves the value at `path` to the launch: none for a value given by itself. */
+function Ask({ props, path }: { props: FormProps; path: Path }) {
+  const address = addressOf(path);
+  if (props.standalone) return null;
+  return <AskAtLaunch address={address} onAsk={() => props.onOverride({ path: address, value: { text: ASK_AT_LAUNCH, tag: "str" } })} />;
+}
+
+/** Whether a mapping or list at `path` can be left to the launch: a setting of a component, not the component itself
+ * nor what the session is made of. */
+const isSetting = (props: FormProps, path: Path) => (componentAt(props.components, path)?.inside.length ?? 0) > 0;
+
+/** Whether the value at `path`, written as `node`, is left to the launch. */
+function askedAt(props: FormProps, path: Path, node: ConfigNode | undefined): boolean {
+  const written = props.overrides.find((item) => item.path === addressOf(path))?.value ?? (node?.kind === "scalar" ? node : undefined);
+  return isAsked(written?.text, written?.tag);
+}
+
+/** In the empty field of a value that is left to the launch. */
+const GIVE_HERE = "or give it here";
+
+/** Said in the place of a value that is left to the launch. */
+function AskedNote({ address }: { address: string }) {
+  return (
+    <Group gap={6} role="note" aria-label={`${address} is asked at launch`}>
+      <Badge size="xs" color="cyan" variant="light" tt="none">asked at launch</Badge>
+      <Text size="xs" c="dimmed">no value here: a mission's override or vary gives it, or the launch box asks for it</Text>
+    </Group>
+  );
+}
+
 function Controls({ props, path, askable = false }: {
   props: FormProps; path: Path;
-  /** A single value not asked yet: it can be left to the launch. */
+  /** A value not asked yet: it can be left to the launch. */
   askable?: boolean;
 }) {
   const address = addressOf(path);
   const overridden = props.overrides.some((item) => item.path === address);
   return (
     <Group gap={2} wrap="nowrap">
-      {askable && <AskAtLaunch address={address} onAsk={() => props.onOverride({ path: address, value: { text: ASK_AT_LAUNCH, tag: "str" } })} />}
-      {overridden && (
+      {askable && <Ask props={props} path={path} />}
+      {overridden && !props.standalone && (
         <Tooltip label="reset to the base">
           <ActionIcon variant="subtle" size="sm" aria-label={`reset ${address}`} onClick={() => props.onReset(address)}>
             ↺
@@ -231,7 +264,7 @@ function Controls({ props, path, askable = false }: {
  * types, picked with the arrow keys and Enter or a click, any other text still taken. `onText` on each
  * change, `onPick` when a suggestion is picked: Enter on a suggestion the arrow keys reached
  * (`aria-activedescendant`) is the pick's, not `onKeyDown`'s. */
-function TextField({ suggestions, onText, onPick, ...field }: {
+export function TextField({ suggestions, onText, onPick, ...field }: {
   "aria-label": string; value: string; description?: ReactNode; placeholder?: string; error?: ReactNode;
   autoFocus?: boolean; style?: CSSProperties; onBlur?: () => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
@@ -261,11 +294,13 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
   const tag: Tag = override?.value?.tag ?? (scalar.tag as Tag);
   // Left to the launch: typed over, it is a value of the field's own kind again.
   const asked = isAsked(text, tag);
-  const set = (next: string, nextTag: Tag = asked && schemaTag ? schemaTag : tag) =>
+  // A whole number is one of a field of numbers: what is typed over it need not be whole.
+  const whole = schemaTag === "float" && tag === "int";
+  const set = (next: string, nextTag: Tag = (asked || whole) && schemaTag ? schemaTag : tag) =>
     props.onOverride({ path: address, value: { text: next, tag: nextTag } });
   const errors = problemsAt(props.problems, path);
   const error = errors.length ? errors.map((problem) => problem.message).join("; ") : undefined;
-  const choices = asked ? undefined : choicesOf(schema);
+  const choices = choicesOf(schema) ?? (asked && schemaTag === "bool" ? [true, false] : null);
   const name = String(path[path.length - 1]);
   const help = schema?.description;
   let widget;
@@ -279,7 +314,8 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
         searchable
         selectFirstOptionOnChange
         data={options.map((option) => option.text)}
-        value={text}
+        value={asked ? null : text}
+        placeholder={asked ? GIVE_HERE : undefined}
         error={error}
         onChange={(value) => {
           const chosen = options.find((option) => option.text === value);
@@ -303,14 +339,15 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
         <TextField
           aria-label={address}
           description={help}
-          value={text}
+          value={asked ? "" : text}
+          placeholder={asked ? GIVE_HERE : undefined}
           error={error}
           style={{ flex: 1 }}
           suggestions={tag === "str" ? suggestionsOf(schema) : undefined}
           onText={(next) => set(next)}
         />
         {isCheckpointField(schema) && (
-          <ChooseCheckpoint address={address} current={text} onPick={([picked]) => picked && set(picked, "str")} />
+          <ChooseCheckpoint address={address} current={asked ? "" : text} onPick={([picked]) => picked && set(picked, "str")} />
         )}
         {schemaTag ? (
           <Tooltip label="the schema's type: the value is read as it">
@@ -346,17 +383,14 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
         </Group>
       )}
       {asked ? (
-        <Group gap={6} role="note" aria-label={`${address} is asked at launch`}>
-          <Badge size="xs" color="cyan" variant="light" tt="none">asked at launch</Badge>
-          <Text size="xs" c="dimmed">no value here: a mission's override or vary gives it, or the launch box asks for it</Text>
-        </Group>
-      ) : schemaTag && schemaTag !== tag && !choices && (
+        <AskedNote address={address} />
+      ) : schemaTag && schemaTag !== tag && !whole && !choices && (
         <Text size="xs" c="yellow">
           written as {tag}; the schema says {schemaTag}
         </Text>
       )}
       {widget}
-      {isCheckpointField(schema) && <ReferenceNote text={text} />}
+      {isCheckpointField(schema) && !asked && <ReferenceNote text={text} />}
       {!bare && <Meta props={props} path={path} scalar={scalar} schema={schema} />}
     </Stack>
   );
@@ -378,6 +412,7 @@ function YamlField({ props, path, node, controls = true, list = false, bare = fa
   const scalar = override?.value ?? (node.kind === "scalar" ? node : null);
   const recoverable = controls && override?.value_yaml == null && scalar?.tag === "str" ? collectionIn(scalar.text) : null;
   const conversion = list && recoverable !== "list" ? null : recoverable;
+  const asked = askedAt(props, path, node);
   const apply = (value_yaml: string) => props.onOverride({ path: address, value_yaml });
   return (
     <Stack gap={2}>
@@ -388,10 +423,11 @@ function YamlField({ props, path, node, controls = true, list = false, bare = fa
           </Text>
           <Group gap={2} wrap="nowrap">
             {onFields && <Button size="compact-xs" variant="subtle" aria-label={`Edit ${address} as fields`} onClick={onFields}>Fields</Button>}
-            {controls && <Controls props={props} path={path} />}
+            {controls && <Controls props={props} path={path} askable={!asked && isSetting(props, path)} />}
           </Group>
         </Group>
       )}
+      {asked && <AskedNote address={address} />}
       <Textarea
         size="xs"
         ff="monospace"
@@ -452,7 +488,8 @@ function Alternatives({ props, path, node, options, bare = false, unset }: {
   const address = addressOf(path);
   const [root] = schemaRootAndPath(props, path);
   const kinds = options.map((option) => kindOf(option, root));
-  const set = node !== undefined && !(node.kind === "scalar" && node.tag === "null");
+  const asked = askedAt(props, path, node);
+  const set = node !== undefined && !asked && !(node.kind === "scalar" && node.tag === "null");
   const narrowed = set ? schemaFor(props, path) : undefined;
   const current = narrowed && narrowed !== schemaFor(props, path, false) ? kindOf(narrowed, root) : null;
   const override = props.overrides.some((item) => item.path === address);
@@ -462,10 +499,11 @@ function Alternatives({ props, path, node, options, bare = false, unset }: {
         <Group gap={6} wrap="nowrap">
           {!bare && <Text size="sm" ff="monospace" fw={override ? 700 : 600}>{String(path[path.length - 1])}</Text>}
           <SegmentedControl size="xs" aria-label={`${address} is`} data={[...new Set(kinds)]} value={current ?? ""}
-            onChange={(kind) => props.onOverride(switchedTo(path, options[kinds.indexOf(kind)]!, root, node))} />
+            onChange={(kind) => props.onOverride(switchedTo(path, options[kinds.indexOf(kind)]!, root, set ? node : undefined))} />
         </Group>
-        {!bare && !unset && <Controls props={props} path={path} />}
+        {!bare && (unset ? <Ask props={props} path={path} /> : <Controls props={props} path={path} askable={!asked && isSetting(props, path)} />)}
       </Group>
+      {asked && <AskedNote address={address} />}
       {!bare && <FieldHelp text={schemaFor(props, path, false)?.description} />}
       {set && node && (current !== null
         ? <Field props={props} path={path} node={node} bare switched />
@@ -514,7 +552,7 @@ function ListField({ props, path, items, bare = false, unset }: {
             </Text>
             <Group gap={2} wrap="nowrap">
               <Button size="compact-xs" variant="subtle" aria-label={`Edit ${address} as YAML`} onClick={() => setAsYaml(true)}>YAML</Button>
-              {!unset && <Controls props={props} path={path} />}
+              {unset ? <Ask props={props} path={path} /> : <Controls props={props} path={path} askable={isSetting(props, path)} />}
             </Group>
           </Group>
         )}
@@ -682,6 +720,24 @@ function FieldOfKind({ props, path, node, bare = false, switched = false }: Fiel
   const options = switched || yamlAt === address ? [] : alternativesAt(props, path);
   if (options.length > 1) return <Alternatives props={props} path={path} node={node} options={options} bare={bare} />;
   const empty = node.kind === "scalar" && node.tag === "null";
+  if ((format === "mapping" || format === "list") && yamlAt !== address && askedAt(props, path, node)) {
+    return (
+      <Stack gap={4} role="group" aria-label={address}>
+        {!bare && (
+          <Group justify="space-between" wrap="nowrap">
+            <Text size="sm" ff="monospace" fw={600}>{String(path[path.length - 1])}</Text>
+            <Controls props={props} path={path} />
+          </Group>
+        )}
+        <FieldHelp text={schema?.description} />
+        <AskedNote address={address} />
+        <Button size="compact-xs" variant="light" w="fit-content" aria-label={`Give ${address} here`}
+          onClick={() => props.onOverride({ path: address, value_yaml: format === "list" ? "[]" : "{}" })}>
+          {format === "list" ? "Give its items here" : "Give its settings here"}
+        </Button>
+      </Stack>
+    );
+  }
   if (yamlAt !== address && (node.kind === "list" || (format === "list" && empty))) {
     return <ListField props={props} path={path} items={node.kind === "list" ? node.items : []} bare={bare} />;
   }
@@ -743,7 +799,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
     <Group gap={6}>
       <Text size="xs" ff="monospace" fw={600}>{name}{format === "yaml" ? " (YAML)" : ""}</Text>
       {field.default !== undefined && <Text size="xs" c="dimmed">default</Text>}
-      <AskAtLaunch address={address} onAsk={() => props.onOverride({ path: address, value: { text: ASK_AT_LAUNCH, tag: "str" } })} />
+      <Ask props={props} path={path} />
     </Group>
   );
   if (options.length > 1) return <Alternatives props={props} path={path} options={options} unset={{ required }} />;
@@ -923,10 +979,12 @@ function Section({ props, path, node }: { props: FormProps; path: Path; node: Co
           {open ? "▾" : "▸"} {String(path[path.length - 1])}
         </Anchor>
         <Group gap={2} wrap="nowrap">
-          <Anchor component="button" size="xs" onClick={() => props.onSelect(path)}>
-            open
-          </Anchor>
-          <Controls props={props} path={path} />
+          {!props.standalone && (
+            <Anchor component="button" size="xs" onClick={() => props.onSelect(path)}>
+              open
+            </Anchor>
+          )}
+          <Controls props={props} path={path} askable={isSetting(props, path)} />
         </Group>
       </Group>
       <FieldHelp text={schemaFor(props, path)?.description} />
@@ -963,6 +1021,13 @@ function Untyped({ asYaml, onAsYaml }: { asYaml: boolean; onAsYaml: (on: boolean
       </Stack>
     </Paper>
   );
+}
+
+/** The one field at `props.selected`, set or not, without the entry it is in: a value given by itself (`standalone`). */
+export function OneField(props: FormProps) {
+  const node = nodeAt(props.session, props.selected);
+  return node ? <Field props={props} path={props.selected} node={node} />
+    : <UnsetField props={props} path={props.selected} field={schemaFor(props, props.selected) ?? {}} required />;
 }
 
 export function Form(props: FormProps) {

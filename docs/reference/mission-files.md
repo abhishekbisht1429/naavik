@@ -366,6 +366,16 @@ still asks is refused before anything is built. It stands
 for a value of any kind, not for a key or a component's name;
 `session_config.components_package` cannot be asked.
 
+The control room gives a value in the fields the session's form has for it,
+in the mission builder's rows and in the launch box: a mapping key by key, a
+list item by item, a choice picked, each value of a `vary` row of its own. A
+mapping or list asked as a whole is given whole. A row says nothing until its
+value is given (`null` is one only when it is chosen or typed), and the place
+counts as asked until then. Where no schema says what a value is, it is typed
+as YAML (`{width: 8}`, `[1, 2]`), and text that cannot be read is no value.
+Commas separate the values of a `vary` row, those inside brackets or quotes
+do not: `[1, 2], [3, 4]` is two lists, `[1, 2]` the values 1 and 2.
+
 ### Addresses
 
 `{component?, path}` names one value in the selected session of the

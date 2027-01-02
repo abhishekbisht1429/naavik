@@ -16,10 +16,10 @@ import { useDebounced } from "../../ui/debounce";
 import { WalltimeInput } from "../../ui/DurationInputs";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { Loading } from "../../ui/Loading";
-import { ChooseCheckpoint } from "../checkpoints/CheckpointPicker";
-import { isCheckpointField } from "../checkpoints/references";
-import { addressOf, type Schema, stillAsked, tagOf } from "../configs/session";
-import { addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, selectionRulesOf, unanswered } from "../missions/draft";
+import { addressOf, nodeOf, scalarOf, type Schema, segmentsOf, stillAsked, yamlOf } from "../configs/session";
+import { kindOfField } from "../configs/typedValue";
+import { ValueField } from "../configs/ValueField";
+import { addressLabel, addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, isGiven, selectionRulesOf, unanswered } from "../missions/draft";
 import { Combinations } from "../missions/Combinations";
 import { OptionalRows, placeKinds } from "../missions/RecipeRows";
 import { OperationPanel } from "../operations/OperationPanel";
@@ -80,7 +80,7 @@ function source(chosen: boolean, otherwise: string, from: string): string {
 
 /** What a launch runs with, and Preview, which asks what launching with them would do (`onPreview`); `previewed`:
  * asked before, so it asks again; `onChanged`: a choice was changed. */
-function Choices({ repository, session, launched, analysis, missing = [], onPreview, previewed, onChanged }: {
+function Choices({ repository, session, launched, analysis, missing = [], unfinished = [], onPreview, previewed, onChanged }: {
   repository: string;
   session: string;
   /** What is launched: what its GPUs are checked against. */
@@ -88,6 +88,8 @@ function Choices({ repository, session, launched, analysis, missing = [], onPrev
   analysis?: OfAnalysis;
   /** The places asked at launch with no value yet: nothing is previewed until each has one. */
   missing?: string[];
+  /** The places rows of it name and give no value yet. */
+  unfinished?: string[];
   onPreview: (choices: LaunchChoices, note: string | null, engineOptions: string[]) => void;
   previewed: boolean;
   onChanged: () => void;
@@ -201,10 +203,11 @@ function Choices({ repository, session, launched, analysis, missing = [], onPrev
       <Checkbox label="Remember these choices" description="for the next launch, in this browser (engine parameters too; not the note)" checked={remember}
         onChange={(event) => setRemember(event.currentTarget.checked)} />
       <Group justify="flex-end">
-        {missing.length > 0 && <Text size="xs" c="dimmed" role="status">Give {missing.join(", ")} first: the session asks {missing.length === 1 ? "it" : "them"} at launch</Text>}
+        {missing.length > 0 ? <Text size="xs" c="dimmed" role="status">Give {missing.join(", ")} first: the session asks {missing.length === 1 ? "it" : "them"} at launch</Text>
+          : unfinished.length > 0 && <Text size="xs" c="dimmed" role="status">Give {unfinished.join(", ")} a value first, or remove the row</Text>}
         {/* A remembered host is checked against the hosts file first. */}
         {/* GPUs that do not fit the session are refused here, as the launch would refuse them. */}
-        <Button variant={previewed ? "default" : "filled"} disabled={missing.length > 0 || hosts.isPending || Boolean(defaults?.refused) || invalidEngine || gpuProblems.length > 0 || (edit !== null && edit !== undefined && unsettled)}
+        <Button variant={previewed ? "default" : "filled"} disabled={missing.length > 0 || unfinished.length > 0 || hosts.isPending || Boolean(defaults?.refused) || invalidEngine || gpuProblems.length > 0 || (edit !== null && edit !== undefined && unsettled)}
           onClick={() => {
           // Only the options the framework lists: one it no longer takes is neither sent nor kept.
           const chosenEngine = Object.fromEntries(engineFields.flatMap(([option]) =>
@@ -271,36 +274,37 @@ function useAsked(edit: Edit, analysis: boolean, rows: Mission): AskedPlace[] {
   }, [edit, analysis, rows, addresses.data]);
 }
 
-/** A value for each place asked at launch, typed: read as the field's own kind where its schema says one, as
- * YAML otherwise. A checkpoint place has its picker. */
+/** A value for each place asked at launch, entered as its field is in the session's form. */
 function AskedValues({ asked, values, onValue }: {
-  asked: AskedPlace[]; values: Record<string, string>; onValue: (path: string, text: string) => void;
+  asked: AskedPlace[]; values: Record<string, unknown>; onValue: (path: string, value: unknown) => void;
 }) {
   if (asked.length === 0) return null;
   return (
     <Stack gap="xs" aria-label="Asked at launch">
       <Text size="sm" fw={600}>Asked at launch by the session</Text>
       {asked.map(({ path, schema }) => (
-        <Group key={path} gap={4} wrap="nowrap" align="flex-end">
-          <TextInput label={path} description={schema?.description} required ff="monospace" style={{ flex: 1 }}
-            placeholder={tagOf(schema) ?? "a value"} value={values[path] ?? ""}
-            onChange={(event) => onValue(path, event.currentTarget.value)} />
-          {isCheckpointField(schema) && (
-            <ChooseCheckpoint address={path} current={values[path] ?? ""} onPick={([picked]) => picked && onValue(path, picked)} />
-          )}
-        </Group>
+        <Stack key={path} gap={2}>
+          <Text size="sm" ff="monospace">{path}</Text>
+          {/* Its own fields say what it means themselves. */}
+          {schema?.description && !kindOfField(schema).fields && <Text size="xs" c="dimmed">{schema.description}</Text>}
+          <ValueField label={path} name={String(segmentsOf(path).at(-1) ?? "")} schema={schema} value={values[path]}
+            onValue={(value) => onValue(path, value)} />
+        </Stack>
       ))}
     </Stack>
   );
 }
 
-/** `edit` with each asked place given the value typed for it. */
-function answered(edit: Edit, asked: AskedPlace[], values: Record<string, string>): Edit {
+/** `edit` with each asked place given the value entered for it. */
+function answered(edit: Edit, asked: AskedPlace[], values: Record<string, unknown>): Edit {
   if (!edit || asked.length === 0) return edit;
   const paths = new Set(asked.map((place) => place.path));
-  const answers = asked.filter(({ path }) => (values[path] ?? "").trim() !== "").map(({ path, schema }) => {
-    const [text, tag] = [(values[path] ?? "").trim(), tagOf(schema)];
-    return tag ? { path, value: { text, tag } } : { path, value_yaml: text };
+  const answers = asked.filter(({ path }) => values[path] !== undefined).map(({ path, schema }) => {
+    const scalar = scalarOf(values[path]);
+    if (!scalar) return { path, value_yaml: yamlOf(nodeOf(values[path])) };
+    // `3` (and `.inf`) of a field of numbers is one of its kind.
+    const number = kindOfField(schema).tag === "float" && scalar.tag !== "null";
+    return { path, value: number ? { ...scalar, tag: "float" as const } : scalar };
   });
   return { ...edit, overrides: [...(edit.overrides ?? []).filter((override) => !paths.has(override.path)), ...answers] };
 }
@@ -319,14 +323,17 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
   // An analysis's overrides and the values it varies: rows of its launch's one recipe.
   const [rows, setRows] = useState<Mission>(NO_ROWS);
   const asked = useAsked(edit, analysis !== undefined, rows);
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, unknown>>({});
   const launched = useMemo<Launched>(() => {
-    const [overrides, vary, rules] = [said(rows, "overrides"), said(rows, "vary"), selectionRulesOf(recipeOf(rows))];
+    const given = (field: "overrides" | "vary") => said(rows, field).filter((row) => isGiven(row, field));
+    const [overrides, vary, rules] = [given("overrides"), given("vary"), selectionRulesOf(recipeOf(rows))];
     return { edit: answered(edit, asked, values), ...(analysis ? { analysed: analysis.analysed } : {}),
       ...(overrides.length ? { overrides } : {}), ...(vary.length ? { vary } : {}),
       ...(rules ? { selection_rules: rules } : {}) };
   }, [edit, asked, values, analysis, rows]);
-  const missing = asked.filter(({ path }) => (values[path] ?? "").trim() === "").map(({ path }) => path);
+  const missing = asked.filter(({ path }) => values[path] === undefined).map(({ path }) => path);
+  const unfinished = (["overrides", "vary"] as const).flatMap((field) => said(rows, field).filter((row) => !isGiven(row, field)))
+    .map((row) => addressLabel(addressOfRow(row)!)).filter((label) => !missing.includes(label));
   const close = <Button variant="default" onClick={onClose}>Close</Button>;
   if (started && !started.fetched) {
     return (
@@ -339,8 +346,8 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
   const waiting = request === null ? "Preview first" : plan.preparing ? "Working out what it would do…" : "It cannot be launched as it is";
   return (
     <Stack gap="sm">
-      <AskedValues asked={asked} values={values} onValue={(path, text) => {
-        setValues((current) => ({ ...current, [path]: text }));
+      <AskedValues asked={asked} values={values} onValue={(path, value) => {
+        setValues((current) => ({ ...current, [path]: value }));
         setStale(true);
       }} />
       {analysis && (
@@ -350,7 +357,7 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
         }} />
       )}
       <Choices repository={repository} session={edit?.base_file ?? ""} launched={launched} analysis={analysis} previewed={request !== null} onChanged={() => setStale(true)}
-        missing={missing}
+        missing={missing} unfinished={unfinished}
         onPreview={(choices, note, engineOptions) => {
           const asked = { ...launched, ...choices, note, ...(engineOptions.length ? { engine_options: engineOptions } : {}) };
           setRequest(asked);

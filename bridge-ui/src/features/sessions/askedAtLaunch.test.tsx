@@ -80,7 +80,7 @@ test("a value in a list and one under a key with a dot are asked for, and given 
   fireEvent.click(preview);
   await dialog.findByText("start run/base/000 on box");
   expect(prepared.at(-1)!.edit.overrides).toEqual([
-    { path: "model.betas.1", value_yaml: "0.95" },
+    { path: "model.betas.1", value: { text: "0.95", tag: "float" } },
     { path: "model.layers[block.0]", value: { text: "2", tag: "float" } },
   ]);
 });
@@ -104,12 +104,39 @@ test("each place the file asks is asked for in the box, and nothing is previewed
   // Launched with them: a value of the field's own kind where its schema says one, as written otherwise.
   expect(prepared.at(-1)!.edit.overrides).toEqual([
     { path: "optimizer.lr", value: { text: "0.01", tag: "float" } },
-    { path: "logger.run_name", value_yaml: "warm" },
+    { path: "logger.run_name", value: { text: "warm", tag: "str" } },
   ]);
 
   // A value changed since: what is shown is of the earlier one.
   fireEvent.change(asked.getByLabelText(/optimizer\.lr/), { target: { value: "0.02" } });
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Launch" }).disabled).toBe(true);
+});
+
+test("a mapping, a list and a choice are given in the fields the session's form has for them", async () => {
+  const head = { type: "object", required: ["width"], properties: { width: { type: "integer" } } };
+  const { dialog, prepared } = await open(edit(), { path: FILE, places: [
+    place(["model", "head"], true, head), place(["model", "sizes"], true, { type: "array", items: { type: "integer" } }),
+    place(["model", "compiled"], true, { type: "boolean" }) ] });
+  const asked = within(await dialog.findByLabelText("Asked at launch"));
+  const preview = dialog.getByRole<HTMLButtonElement>("button", { name: "Preview" });
+  const field = (name: string) => within(asked.getByRole("group", { name }));
+  fireEvent.click(field("model.head").getByRole("button", { name: "Add fields for head" }));
+  const width = field("model.head").getByRole("textbox", { name: "head.width" });
+  fireEvent.change(width, { target: { value: "8" } });
+  fireEvent.blur(width);
+  fireEvent.change(field("model.sizes").getByRole("textbox", { name: "New item of sizes" }), { target: { value: "4" } });
+  fireEvent.click(field("model.sizes").getByRole("button", { name: "Add to sizes" }));
+  expect(preview.disabled).toBe(true);
+  fireEvent.click(asked.getByRole("combobox", { name: "model.compiled" }));
+  fireEvent.click(await screen.findByRole("option", { name: "false", hidden: true }));
+  await waitFor(() => expect(preview.disabled).toBe(false));
+  fireEvent.click(preview);
+  await dialog.findByText("start run/base/000 on box");
+  expect(prepared.at(-1)!.edit.overrides).toEqual([
+    { path: "model.head", value_yaml: '{"width": 8}' },
+    { path: "model.sizes", value_yaml: "[4]" },
+    { path: "model.compiled", value: { text: "false", tag: "bool" } },
+  ]);
 });
 
 test("what the edit gives is not asked again, and what the edit itself leaves asked is", async () => {

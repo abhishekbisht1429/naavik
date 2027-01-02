@@ -16,7 +16,6 @@ import {
   type Mission,
   problemsAt,
   valueOf,
-  valuesOf,
   valueText,
   withRecipeAdded,
   withRowAdded,
@@ -54,7 +53,7 @@ const ADDRESSES: Model<"SessionAddresses"> = {
 test("a draft is changed row by row, never reinterpreted", () => {
   let mission = withRowAdded(DRAFT, "run", 0, "vary");
   mission = withRowAddress(mission, "run", 0, "vary", 0, { component: "checkpointer", path: ["every"] });
-  mission = withRowValue(mission, "run", 0, "vary", 0, valuesOf("1, 2, relu"));
+  mission = withRowValue(mission, "run", 0, "vary", 0, [1, 2, "relu"]);
   const recipe = firstRecipe(mission);
   expect(recipe.vary).toEqual([{ component: "checkpointer", path: ["every"], values: [1, 2, "relu"] }]);
   expect(recipe.overrides).toEqual([]);
@@ -76,8 +75,6 @@ test("values are typed as JSON, a plain word as a string; addresses read as peop
   expect(valueOf("relu")).toBe("relu");
   expect(valueOf('"2"')).toBe("2");
   expect(valueOf("")).toBeNull();
-  expect(valuesOf("[1, 2]")).toEqual([1, 2]);
-  expect(valuesOf("")).toEqual([]);
   expect(valueText("relu")).toBe("relu");
   expect(valueText("2")).toBe('"2"');
   expect(addressOfRow({ path: "optimizer.kwargs.lr" })).toEqual({ component: null, path: ["optimizer", "kwargs", "lr"] });
