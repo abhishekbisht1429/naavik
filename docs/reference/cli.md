@@ -538,7 +538,9 @@ include and problems; a form of the selected part, each value typed from
 its component's schema with its base value, default and reset, a field
 the schema has and the session does not shown with its default greyed
 out (typed over, it is set), a required one marked required, an optional
-one with no default offered to add; the
+one with no default offered to add, a
+[deprecated](../concepts/component-model.md#deprecated-keys) one only where the
+session writes it, with what to do instead; the
 changes: the overrides as recorded, problems, each opening its place,
 the check as `launch` would run it as typing settles, Launch, and Save as
 a session file; wiring as selects, a component's dependencies offering

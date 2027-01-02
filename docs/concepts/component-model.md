@@ -293,12 +293,56 @@ disagree. What can be checked:
 | `Annotated[str | os.PathLike, ChoosesCheckpoint()]` | as without the marker; the schema says the field holds a checkpoint (`x-naavik-checkpoint`): a path, or a reference to a launch's checkpoint (`launch:<launch id>/<experiment>@<iteration or latest>`) that a launch resolves where the run starts ([checkpoint references](../guide/08-missions.md#starting-from-another-launchs-checkpoint-a-checkpoint-reference)). Every editor drawing the field offers **Choose a checkpoint…** beside it. The component is given the resolved path; one built directly with a reference should refuse it (`checkpoint_references.unresolved_problem`), as `trained_model` does |
 | `Annotated[str, ChoosesClass(names)]` | as without the marker; the schema lists the names (`enum`), so the editor offers them as a dropdown. The code that resolves the name refuses any other, naming the key and the classes there are: give it the same set it resolves from (the optimizer's `OPTIMIZER_CLASSES`, computed from the installed torch) |
 | `Annotated[dict[str, Any], ClassArguments(classes, named_by="name", given=("params",))]` | as without the marker; the schema gives each class's constructor arguments, read from its signature (`x-naavik-class-arguments`: types a config can write, defaults, the required ones; `given`, which the code passes itself, left out), so the editor shows the arguments of the class the sibling key `named_by` names as fields. Whether they fit is checked where the class is built |
+| `Annotated[int \| None, Deprecated("use call_every")]` | as without the marker; a config that writes the key is told what to do instead ([deprecated keys](#deprecated-keys)) |
 
 Rules that depend on more than one key stay in `__post_init__`. The
 built-ins are refused (`ValueError`) on a value their annotation does not
 admit. A project's component whose value does not match its own annotation
 still builds, with a `FutureWarning` (it will be refused in a future
 release); an annotation the checker cannot read is not checked.
+
+### Deprecated keys
+
+`Deprecated(text)`, from `naavik.components.json_schema`, marks a key that
+still works and should no longer be written. `text` says what to do instead:
+
+```python
+@dataclass(frozen=True)
+class RecorderConfig:
+    call_every: int = 10
+    log_every: Annotated[int | None, Description("Iterations between lines."), Deprecated("use call_every")] = None
+```
+
+- A component built with the key written, by a session or directly in Python,
+  warns (`FutureWarning`): `recorder.log_every is deprecated: use call_every`.
+  A key left out says nothing.
+- It is never an error. `naavik validate` and a launch's preview list it as a note.
+- In the control room, a session's form offers the key only where it is
+  already written, and marks it there; the canvas marks the component
+  *deprecated setting* and lists it as a warning; a mission's list of places
+  names it *(deprecated)*.
+- The schema exports it as the standard `deprecated: true`, the text as
+  `x-naavik-deprecation`.
+- The value is not copied to the key that replaces it: do that in
+  `__post_init__`, which knows what each means and which one wins.
+
+It goes outermost in the annotation, on a field with a default or a
+`NotRequired` key of a `TypedDict`. On a key every config must give, or on a
+part of a value (`Annotated[int, Deprecated(...)] | None`), it could not do
+its work, and the schema is refused (`TypeError`).
+
+To stop reading a key, remove the field. A config that still writes it is then
+refused as having unknown keys; to say what replaces it, give the schema a
+static method `check_keys(values)`, which is given the mapping before its keys
+are checked and raises `ValueError` with its own message, as `data_recorder`
+does:
+
+```python
+    @staticmethod
+    def check_keys(values):
+        if "log_every" in values:
+            raise ValueError("log_every was removed: use call_every")
+```
 
 ### Deprecated forms
 

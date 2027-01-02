@@ -46,8 +46,8 @@ const DRAFT: Mission = {
 const ADDRESSES: Model<"SessionAddresses"> = {
   path: BASE,
   places: [
-    { at: ["session_config", "rng_seed"], address: { component: null, path: ["session_config", "rng_seed"] }, field_schema: null, asked: false },
-    { at: ["hooks", "checkpointer", "every"], address: { component: "checkpointer", path: ["every"] }, field_schema: null, asked: false },
+    { at: ["session_config", "rng_seed"], address: { component: null, path: ["session_config", "rng_seed"] }, field_schema: null, asked: false, deprecated: null },
+    { at: ["hooks", "checkpointer", "every"], address: { component: "checkpointer", path: ["every"] }, field_schema: null, asked: false, deprecated: null },
   ],
 };
 
@@ -128,6 +128,26 @@ function previewOf(mission: Mission): Model<"Preview"> {
     data_migration: null,
   };
 }
+
+test("a place whose key is deprecated says so where it is picked, and what to do instead once it is", async () => {
+  renderAt(`/missions/new?from=${BASE}&openedFrom=session`, (url, sent) => {
+    if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
+    if (url.pathname === "/api/v1/campaigns") return json([]);
+    if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json({ ...ADDRESSES, places: ADDRESSES.places.map((place) =>
+      place.address.component ? { ...place, deprecated: "use call_every" } : place) });
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf((sent.body as { mission: Mission }).mission));
+    return undefined;
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Add an override to recipe 1 in run" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Override 1 of recipe 1 in run: address" }));
+  const deprecated = await screen.findByRole("option", { name: "checkpointer: every (deprecated)" });
+  // Hidden: with no layout here, the list counts as scrolled away once it is placed.
+  expect(screen.getByRole("option", { name: "session_config.rng_seed", hidden: true })).toBeTruthy();
+  expect(screen.queryByText("deprecated: use call_every")).toBeNull();
+  fireEvent.click(deprecated);
+  expect(await screen.findByText("deprecated: use call_every")).toBeTruthy();
+});
 
 test("a new mission file from a session file: a vary row picked from its places, previewed, created, then its mission page", async () => {
   const bridge = renderAt(`/missions/new?from=${BASE}&openedFrom=session`, (url, sent) => {

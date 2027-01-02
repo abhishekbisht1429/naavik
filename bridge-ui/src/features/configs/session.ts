@@ -214,6 +214,9 @@ export interface Schema {
   /** Values to suggest (the names of code there is), any other still allowed. */
   examples?: unknown[];
   description?: string;
+  /** The key still works, and is on its way out: offered only where it is written, with what to do instead. */
+  deprecated?: boolean;
+  "x-naavik-deprecation"?: string;
   title?: string;
   $ref?: string;
   $defs?: Record<string, Schema>;
@@ -237,13 +240,15 @@ function resolved(schema: Schema | undefined, root: Schema): Schema | undefined 
   return resolved(root.$defs?.[name], root);
 }
 
-/** The schema a value has, null allowed or not: `X | None` is X's. */
+/** The schema a value has, null allowed or not: `X | None` is X's, with what the field itself says of it. */
 export function withoutNull(schema: Schema | undefined, root: Schema): Schema | undefined {
   const found = resolved(schema, root);
   const options = found?.anyOf ?? found?.oneOf;
   if (!options) return found;
   const kept = options.map((option) => resolved(option, root)).filter((option) => option?.type !== "null");
-  return kept.length === 1 ? { ...kept[0], default: found?.default ?? kept[0]?.default, description: found?.description ?? kept[0]?.description } : found;
+  if (kept.length !== 1) return found;
+  const { anyOf: _anyOf, oneOf: _oneOf, ...field } = found!;
+  return { ...kept[0], ...field };
 }
 
 /** The kinds of JSON value a node can be read as. */

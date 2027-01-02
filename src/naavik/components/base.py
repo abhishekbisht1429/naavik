@@ -484,8 +484,18 @@ class Component(ABC, metaclass=ComponentMeta):
                 "which reads it into self.cfg: call super().__init__() without one"
             )
         self._parse_config_schema(config)
+        self._warn_of_deprecated_keys(config)
         state[_GIVEN_CONFIG_ATTR] = config
         return config
+
+    def _warn_of_deprecated_keys(self, config: Mapping | None) -> None:
+        """Say which keys of `config` its schema marks `Deprecated`. Only a
+        component being constructed says it: planning one parses its config
+        too, and reports them its own way."""
+        from naavik.components.config_schema import component_config_deprecations
+
+        for deprecation in component_config_deprecations(type(self), config):
+            warnings.warn(f"{self._component_name()}.{deprecation}", FutureWarning, stacklevel=2)
 
     def context_reads(self) -> dict[str, str]:
         """Return the `iteration_context` values this instance reads, as

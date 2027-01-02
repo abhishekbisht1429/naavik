@@ -19,7 +19,7 @@ from naavik.components import (
     singleton,
 )
 from naavik.util import requires_context
-from naavik.components.json_schema import Description, Minimum
+from naavik.components.json_schema import Deprecated, Description, Minimum
 
 #: How long a worker waits to reach the launcher's rendezvous store.
 RENDEZVOUS_TIMEOUT = timedelta(minutes=5)
@@ -105,8 +105,9 @@ class DDPConfig:
     master_port: Annotated[int | str | None, Description(
         "Port where the ranks meet (1-65535). Left out, the launch binds a free one.")] = None
     parallel_components: Annotated[list[str] | None, Description(
-        "Deprecated: lists the components kept on the other ranks too (the old opt-in); use rank_zero_components "
-        "instead.")] = None
+        "Components the other ranks keep too; every other one is on rank 0 only."), Deprecated(
+        "remove it, and the other ranks build every component but those marked @rank_zero_only or named in "
+        "rank_zero_components")] = None
     rank_zero_components: Annotated[list[str] | None, Description("Components kept on rank 0 only.")] = None
     #: Restoring a checkpoint from before this schema: keys ddp never read
     #: are dropped with a warning, so the checkpoint still resumes.
@@ -158,15 +159,6 @@ class DDPResource(Resource):
         self._rank_zero_components = (
             _component_name_list(config, "rank_zero_components") or []
         )
-        if self._parallel_components is not None:
-            warnings.warn(
-                "ddp.parallel_components is deprecated. Secondary ranks now "
-                "build every configured component except those marked with "
-                "@rank_zero_only or named in ddp.rank_zero_components; remove "
-                "parallel_components to get that behaviour.",
-                FutureWarning,
-                stacklevel=2,
-            )
         self._master_addr = settings.master_addr
         self._master_port = settings.master_port
         self._ddp_wrapped_model = None

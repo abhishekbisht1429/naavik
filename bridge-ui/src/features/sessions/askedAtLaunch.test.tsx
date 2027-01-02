@@ -20,7 +20,7 @@ type Edit = NonNullable<OperationRequest<"launch">["edit"]>;
 const FILE = "configs/a.yaml";
 const DEFAULTS = { warnings: [], host: "box", host_from: "project", scheduler: "host", code_from: "commit", gpus: 1, walltime: null, cpus: 4, memory: null, gpu_pool: "all", refused: null };
 const place = (at: string[], asked: boolean, schema: Record<string, unknown> | null): Model<"PlaceAddress"> =>
-  ({ at, address: { component: null, path: at }, field_schema: schema, asked });
+  ({ at, address: { component: null, path: at }, field_schema: schema, asked, deprecated: null });
 /** The file asks its learning rate (a number) and its run's name (no schema). */
 const ADDRESSES: Model<"SessionAddresses"> = { path: FILE, places: [
   place(["session_config", "rng_seed"], false, { type: "integer" }),
@@ -29,8 +29,8 @@ const ADDRESSES: Model<"SessionAddresses"> = { path: FILE, places: [
 ] };
 /** A file asking values in a list, and under a key with a dot. */
 const IN_LISTS: Model<"SessionAddresses"> = { path: FILE, places: [
-  { at: ["model", "betas", 1], address: { component: null, path: ["model", "betas", "1"] }, field_schema: null, asked: true },
-  { at: ["model", "layers", "block.0"], address: { component: null, path: ["model", "layers", "block.0"] }, field_schema: { type: "number" }, asked: true },
+  { at: ["model", "betas", 1], address: { component: null, path: ["model", "betas", "1"] }, field_schema: null, asked: true, deprecated: null },
+  { at: ["model", "layers", "block.0"], address: { component: null, path: ["model", "layers", "block.0"] }, field_schema: { type: "number" }, asked: true, deprecated: null },
 ] };
 const SUMMARY = { kind: "launch", mission: null, session_file: FILE, mission_file: null, host: "box",
   experiments: ["run/base/000"], would_do: ["start run/base/000 on box"], copies: [] };

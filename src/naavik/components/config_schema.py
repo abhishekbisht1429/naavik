@@ -20,11 +20,11 @@ import os
 import types
 import typing
 import warnings
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import MISSING, dataclass, fields, is_dataclass
 from typing import Any, ClassVar, Literal, Union, get_args, get_origin
 
-from naavik.components.json_schema import SchemaMarker
+from naavik.components.json_schema import Deprecated, SchemaMarker
 
 
 @dataclass(frozen=True)
@@ -102,13 +102,15 @@ def check_schema(component_class: type, schema: Any) -> None:
     `component_class` could be parsed into: one that is not a dataclass,
     that has a field the component would never be given, or that does not
     extend the schema of a parent component, whose code reads its own fields
-    from the same ``self.cfg``."""
+    from the same ``self.cfg``. Refuse too a `Deprecated` marker that could
+    not do its work (`_check_deprecated_keys`)."""
     if not isinstance(schema, type) or not is_dataclass(schema):
         raise TypeError(
             f"{_name(component_class)} config_schema must be a dataclass; "
             f"got {schema!r}"
         )
     _check_no_reserved_fields(component_class, schema)
+    _check_deprecated_keys(component_class, schema)
     from naavik.components.base import hidden_settings_problem
 
     hidden = hidden_settings_problem(component_class)
@@ -156,6 +158,25 @@ def component_config_problems(component_class: type, config: Mapping | None) -> 
     except (TypeError, ValueError) as error:
         return (_message(error),)
     return ()
+
+
+def component_config_deprecations(component_class: type, config: Mapping | None) -> tuple[str, ...]:
+    """What `config` writes for `component_class` that its ``config_schema``
+    marks `Deprecated`, inside a mapping or list too, each as `log_every is
+    deprecated: use call_every`; nothing for a key left out, or a component
+    without a schema. Such a config is not wrong for it
+    (`component_config_problems`). A config that is wrong is told what can be
+    told of it."""
+    schema = component_class.config_schema
+    if schema is None or not isinstance(config, Mapping):
+        return ()
+    try:
+        hints = typing.get_type_hints(schema, include_extras=True)
+    except Exception:       # parsing says so, or never checks it (`_check_types`)
+        return ()
+    return tuple(f"{path} is deprecated: {marker.text}"
+                 for key, value in _plain(config).items() if key in hints
+                 for path, marker in _deprecated_in(value, hints[key], str(key)))
 
 
 def parse_component_config(
@@ -430,9 +451,8 @@ def _is_typed_dict(annotation: Any) -> bool:
         annotation, "__required_keys__")
 
 
-def _typed_dict_problem(value: Any, annotation: type, path: str, *, but_asked: bool) -> str | None:
-    if not isinstance(value, Mapping):
-        return f"{path} must be a mapping; got {value!r}"
+def _typed_dict_keys(annotation: type) -> tuple[dict[str, Any], set[str]]:
+    """A TypedDict's keys with their annotations, and those it requires."""
     hints = typing.get_type_hints(annotation, include_extras=True)
     total = getattr(annotation, "__total__", True)
     required = set()
@@ -444,6 +464,13 @@ def _typed_dict_problem(value: Any, annotation: type, path: str, *, but_asked: b
                 required.add(key)
         elif total:
             required.add(key)
+    return hints, required
+
+
+def _typed_dict_problem(value: Any, annotation: type, path: str, *, but_asked: bool) -> str | None:
+    if not isinstance(value, Mapping):
+        return f"{path} must be a mapping; got {value!r}"
+    hints, required = _typed_dict_keys(annotation)
     unknown = sorted(str(key) for key in set(value) - set(hints))
     if unknown:
         return f"{path} has unknown keys {unknown}; accepted keys: {sorted(hints)}"
@@ -455,6 +482,95 @@ def _typed_dict_problem(value: Any, annotation: type, path: str, *, but_asked: b
         if problem is not None:
             return problem
     return None
+
+
+def _deprecated_in(value: Any, annotation: Any, path: str) -> Iterator[tuple[str, Deprecated]]:
+    """The deprecated keys written at `path` and inside `value`, each with
+    its marker. A value that may be of several kinds is read as the one it
+    is; one that is none of them says nothing."""
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is typing.Annotated:
+        yield from ((path, marker) for marker in arguments[1:] if isinstance(marker, Deprecated))
+        yield from _deprecated_in(value, arguments[0], path)
+    elif origin in (Union, types.UnionType):
+        option = next((option for option in arguments if _admits(option, value, path)), None)
+        if option is not None:
+            yield from _deprecated_in(value, option, path)
+    elif _is_typed_dict(annotation):
+        if isinstance(value, Mapping):
+            hints, _ = _resolved_keys(annotation)
+            for key, item in value.items():
+                if key in hints:
+                    yield from _deprecated_in(item, hints[key], f"{path}.{key}")
+    elif isinstance(value, Mapping):
+        if _is_container(origin, Mapping) and len(arguments) == 2:
+            for key, item in value.items():
+                yield from _deprecated_in(item, arguments[1], f"{path}.{key}")
+    elif isinstance(value, (list, tuple)) and _is_container(origin, (Sequence, Set)) and arguments:
+        fixed = origin is tuple and arguments[-1] is not Ellipsis
+        for index, item in enumerate(value[:len(arguments)] if fixed else value):
+            yield from _deprecated_in(item, arguments[index if fixed else 0], f"{path}[{index}]")
+
+
+def _admits(annotation: Any, value: Any, path: str) -> bool:
+    try:
+        return annotation_problem(value, annotation, path, but_asked=True) is None
+    except (TypeError, NameError):       # an annotation the checker cannot read
+        return False
+
+
+def _resolved_keys(annotation: type) -> tuple[dict[str, Any], set[str]]:
+    """`_typed_dict_keys`, none where its annotations cannot be resolved
+    (yet: a class declared further down): a marker says nothing there."""
+    try:
+        return _typed_dict_keys(annotation)
+    except (TypeError, NameError):
+        return {}, set()
+
+
+def _is_container(origin: Any, of: Any) -> bool:
+    return isinstance(origin, type) and issubclass(origin, of)
+
+
+def _check_deprecated_keys(component_class: type, schema: type) -> None:
+    """Refuse (``TypeError``) a `Deprecated` marker that could not do its
+    work, in `schema` or a mapping inside it: on a key every config must
+    give (nobody could stop writing it), or on a part of a key's value (an
+    alternative, a list's items), where nobody would be told."""
+    seen: set[type] = set()
+
+    def refuse(where: str, why: str) -> None:
+        raise TypeError(f"{_name(component_class)} config_schema: {where} {why}")
+
+    def check_key(annotation: Any, required: bool, where: str) -> None:
+        if get_origin(annotation) is typing.Annotated:
+            inner, *markers = get_args(annotation)
+            if required and any(isinstance(marker, Deprecated) for marker in markers):
+                refuse(where, "is marked Deprecated, and every config must give it: make it optional")
+            annotation = inner
+        check_value(annotation, where)
+
+    def check_value(annotation: Any, where: str) -> None:
+        if get_origin(annotation) is typing.Annotated and any(
+                isinstance(marker, Deprecated) for marker in get_args(annotation)[1:]):
+            refuse(where, "has Deprecated on a part of its value, where it does nothing: put it outermost "
+                          "(Annotated[int | None, Deprecated(...)])")
+        if _is_typed_dict(annotation):
+            if annotation not in seen:
+                seen.add(annotation)
+                hints, required = _resolved_keys(annotation)
+                for key, hint in hints.items():
+                    check_key(hint, key in required, f"{where}.{key}")
+        elif get_origin(annotation) is not Literal:
+            for part in get_args(annotation):
+                check_value(part, where)
+
+    try:
+        hints = typing.get_type_hints(schema, include_extras=True)
+    except Exception:       # not resolvable (yet: a class declared further down), so not checked
+        return
+    for field in fields(schema):
+        check_key(hints[field.name], field.default is MISSING and field.default_factory is MISSING, field.name)
 
 
 def _name(component_class: type) -> str:

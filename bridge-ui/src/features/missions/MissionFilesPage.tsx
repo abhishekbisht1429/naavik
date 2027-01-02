@@ -22,7 +22,6 @@ import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { RenameFileDialog } from "../configs/RenameFile";
 import { fileName } from "../components/SharedFile";
-import type { Schema } from "../configs/session";
 import { campaignOf, newAnalysisMissionPath, newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
@@ -58,7 +57,7 @@ import {
   withJobAdded,
 } from "./draft";
 import { launchPage, sessionPage } from "../home/pages";
-import { type Change, OptionalRows, type PlaceKinds, Problems } from "./RecipeRows";
+import { type Change, OptionalRows, type PlaceKinds, placeKinds, Problems } from "./RecipeRows";
 import { Combinations } from "./Combinations";
 import { SessionLink } from "./JobTree";
 
@@ -295,12 +294,8 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
   // The same listing the builder's page reads: asked once.
   const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
-  const kinds = useMemo<PlaceKinds>(() => ({
-    schemas: new Map((addresses.data?.places ?? []).filter((place) => place.field_schema)
-      .map((place) => [addressKey(place.address), place.field_schema as Schema])),
-    campaign: campaignOf(campaigns.data ?? [], path)?.name ?? null,
-    asked: (addresses.data?.places ?? []).filter((place) => place.asked).map((place) => place.address),
-  }), [addresses.data, campaigns.data, path]);
+  const kinds = useMemo(() => placeKinds(addresses.data?.places ?? [], campaignOf(campaigns.data ?? [], path)?.name ?? null),
+    [addresses.data, campaigns.data, path]);
   const [showMigration, setShowMigration] = useState(false);
   const draft = useMemo(
     () => ({

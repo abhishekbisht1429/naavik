@@ -268,6 +268,8 @@ class PlaceAddress(ApiModel):
     #: The session file leaves the value there to its launch (`ask_at_launch`): a mission's recipe
     #: gives it by an override or a vary, a launch of the file by itself asks for it.
     asked: bool = False
+    #: The key there is deprecated, and what to do instead; None when it is not.
+    deprecated: str | None = None
 
 
 class SessionAddresses(ApiModel):
@@ -283,6 +285,7 @@ class SessionAddresses(ApiModel):
 def session_addresses(path: str, request: Request):
     """The address a mission file writes for each place of the session a
     session file makes (its includes merged)."""
+    from naavik.components.json_schema import DEPRECATION_KEYWORD
     from naavik.config_files import address as addresses
     from naavik.session.ask_at_launch import is_asked
 
@@ -296,9 +299,10 @@ def session_addresses(path: str, request: Request):
     def walk(value: Any, at: tuple) -> None:
         asked = is_asked(value)     # someone has to give it, so it is there even if only its position names it
         if at and (found := addresses.address_of(session, at, by_position=asked)) is not None:
+            schema = schema_of(at)
             places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json()),
-                                       field_schema=None if isinstance(value, (dict, list)) else schema_of(at),
-                                       asked=asked))
+                                       field_schema=None if isinstance(value, (dict, list)) else schema,
+                                       asked=asked, deprecated=(schema or {}).get(DEPRECATION_KEYWORD)))
         if isinstance(value, dict):
             for key, item in value.items():
                 walk(item, (*at, key))
@@ -347,7 +351,7 @@ def _field_schemas(session: Any, root) -> Callable[[tuple], dict | None]:
 
 def _schema_at(root: dict | None, path) -> dict | None:
     """The schema at `path` (keys, and list items picked by a selector) in the schema `root`, its references
-    followed; None when it has none there."""
+    followed and what is inside `X | None` being X's; None when it has none there."""
     def followed(node):
         reference = node.get("$ref") if isinstance(node, dict) else None
         if isinstance(reference, str) and reference.startswith("#/$defs/"):
@@ -357,6 +361,9 @@ def _schema_at(root: dict | None, path) -> dict | None:
     node = root
     for segment in path:
         node = followed(node)
+        if isinstance(node, dict):
+            kinds = [kind for kind in map(followed, node.get("anyOf") or ()) if kind != {"type": "null"}]
+            node = kinds[0] if len(kinds) == 1 else node
         if not isinstance(node, dict):
             return None
         node = (node.get("properties") or {}).get(segment) if isinstance(segment, str) else node.get("items")

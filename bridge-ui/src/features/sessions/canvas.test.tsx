@@ -1035,6 +1035,17 @@ describe("the canvas's status", () => {
     expect(within(await screen.findByRole("dialog")).getByLabelText("optimizer.lr")).toBeTruthy();
   }, 15_000);
 
+  test("a deprecated setting is a warning, marked on its component, never something to fix", async () => {
+    const said = "log_every is deprecated: use call_every";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
+      item.name === "optimizer" ? { ...item, config_deprecations: [said] } : item) })));
+    fireEvent.click(await status("1 warning"));
+    const optimizer = within(await list()).getByRole("group", { name: "optimizer: warnings" });
+    expect(within(optimizer).getByText(said)).toBeTruthy();
+    expect(screen.getByText("deprecated setting").closest("[title]")?.getAttribute("title")).toBe(said);
+    expect(screen.queryByText("needs fixing")).toBeNull();
+  }, 15_000);
+
   test("a checkpoint import whose checkpoint is not there yet is only a warning", async () => {
     const problem = "import_components.model[0]: no checkpoint named first yet";
     renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, import_previews: [

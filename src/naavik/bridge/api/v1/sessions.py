@@ -150,6 +150,9 @@ class ExecutionNodeView(FromDomain):
     #: Why its values are refused, or it is not configured (an edit's graph
     #: places it anyway); None: it is configured and its values parse.
     config_problem: str | None = None
+    #: Each deprecated key its config writes, and what to do instead: it
+    #: still works, so it is never a problem.
+    config_deprecations: list[str] = []
     #: Why each dependency nothing fills is not (an edit's graph leaves it out).
     unfilled: list[str] = []
     #: Each dependency on what an import brings from a checkpoint not

@@ -56,7 +56,7 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     whose checkpoint is not readable here (on another machine, or chosen
     when the session starts) is a note, and so is each dependency on what it
     would bring: those are checked when the session is built."""
-    from naavik.components.config_schema import _message, component_config_problems
+    from naavik.components.config_schema import _message, component_config_deprecations, component_config_problems
     from naavik.session.ask_at_launch import ASK_AT_LAUNCH, asked_in, place_text
     from naavik.session.components import PlanningGaps
     from naavik.session.config import device_spelling_problem, unused_run_length, unused_run_length_note
@@ -93,6 +93,8 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
             continue
         result.problems += [f"{planned.name}: {problem}"
                             for problem in component_config_problems(planned.component_class, planned.config)]
+        result.notes += [f"{planned.name}.{deprecation}"
+                         for deprecation in component_config_deprecations(planned.component_class, planned.config)]
     result.problems += _batch_split_problems(plan.components)
     return result
 
@@ -135,7 +137,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     name, like one asked at launch, is left to the launch, which is no
     problem (`ImportPreview.at_launch`)."""
     from naavik.components import Hook, Resource, Step, describe_execution_graph
-    from naavik.components.config_schema import component_config_problems
+    from naavik.components.config_schema import component_config_deprecations, component_config_problems
     from naavik.components.graph import GraphGaps
 
     from naavik.session.components import PlanningGaps
@@ -182,6 +184,11 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         planned=True,
         gaps=found,
     )
+    deprecated = {planned.name: component_config_deprecations(planned.component_class, planned.config)
+                  for planned in plan.components}
+    graph = replace(graph, nodes=tuple(replace(node, config_deprecations=deprecated.get(node.name, ()))
+                                       for node in graph.nodes))
+
     def default(node):
         return None if node.name not in defaults else dict(defaults[node.name])
 

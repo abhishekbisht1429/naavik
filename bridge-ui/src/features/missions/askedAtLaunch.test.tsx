@@ -18,7 +18,7 @@ afterEach(cleanup);
 const BASE = "configs/base.yaml";
 const LR: MissionAddress = { component: "optimizer", path: ["kwargs", "lr"] };
 const CHECKPOINT: MissionAddress = { component: null, path: ["trained_model", "model_checkpoint_path"] };
-const place = (at: string[], address: MissionAddress, asked: boolean): Model<"PlaceAddress"> => ({ at, address, field_schema: null, asked });
+const place = (at: string[], address: MissionAddress, asked: boolean): Model<"PlaceAddress"> => ({ at, address, field_schema: null, asked, deprecated: null });
 const ADDRESSES: Model<"SessionAddresses"> = { path: BASE, places: [
   place(["session_config", "rng_seed"], { component: null, path: ["session_config", "rng_seed"] }, false),
   place(["resources", "optimizer", "kwargs", "lr"], LR, true),

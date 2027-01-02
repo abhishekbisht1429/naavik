@@ -79,6 +79,9 @@ class ExecutionNode:
     cadence_unknown: bool = False
     tier: str | None = None
     config_problem: str | None = None
+    #: Each deprecated key its config writes, and what to do instead
+    #: (planned; `component_config_deprecations`): nothing is wrong with it yet.
+    config_deprecations: tuple[str, ...] = ()
     #: Why each dependency nothing fills is not (planned keeping invalid
     #: components: left out of the plan); empty when every one is filled.
     unfilled: tuple[str, ...] = ()
@@ -238,6 +241,7 @@ class ExecutionGraph:
                 "wraps": tuple(item["wraps"]), "activates": tuple(item["activates"]),
                 "reads": tuple(ContextKey(**key) for key in item["reads"]),
                 "writes": tuple(ContextKey(**key) for key in item["writes"]),
+                "config_deprecations": tuple(item.get("config_deprecations", ())),
                 "unfilled": tuple(item.get("unfilled", ())),
                 "refused": tuple(item.get("refused", ())),
                 "unavailable": tuple(item.get("unavailable", ())),

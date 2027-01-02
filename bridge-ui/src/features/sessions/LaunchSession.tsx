@@ -19,9 +19,9 @@ import { Loading } from "../../ui/Loading";
 import { ChooseCheckpoint } from "../checkpoints/CheckpointPicker";
 import { isCheckpointField } from "../checkpoints/references";
 import { addressOf, type Schema, stillAsked, tagOf } from "../configs/session";
-import { addressKey, addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, selectionRulesOf, unanswered } from "../missions/draft";
+import { addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, selectionRulesOf, unanswered } from "../missions/draft";
 import { Combinations } from "../missions/Combinations";
-import { OptionalRows, type PlaceKinds } from "../missions/RecipeRows";
+import { OptionalRows, placeKinds } from "../missions/RecipeRows";
 import { OperationPanel } from "../operations/OperationPanel";
 import { PreparedConfirm, PreparedPlan, usePrepared } from "../operations/prepared";
 import { keepChoices, type KeptLaunchChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
@@ -240,11 +240,7 @@ const said = (rows: Mission, field: "overrides" | "vary") => rowsOf(recipeOf(row
 function AnalysisRows({ session, rows, onRows }: { session: string; rows: Mission; onRows: (change: (rows: Mission) => Mission) => void }) {
   const addresses = useDomain("/api/v1/session-addresses/{path}", { params: { path: { path: session } } }, { enabled: session !== "" });
   const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
-  const kinds = useMemo<PlaceKinds>(() => ({
-    schemas: new Map((addresses.data?.places ?? []).filter((place) => place.field_schema)
-      .map((place) => [addressKey(place.address), place.field_schema as Schema])),
-    campaign: null, asked: [],
-  }), [addresses.data]);
+  const kinds = useMemo(() => placeKinds(addresses.data?.places ?? [], null), [addresses.data]);
   return (
     <Stack gap={4} aria-label="Overrides and values to vary">
       {(["overrides", "vary"] as const).map((field) => (

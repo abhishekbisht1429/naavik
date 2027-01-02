@@ -17657,6 +17657,14 @@
             ],
             "title": "Config Problem"
           },
+          "config_deprecations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Config Deprecations",
+            "default": []
+          },
           "unfilled": {
             "items": {
               "type": "string"
@@ -17741,6 +17749,7 @@
           "cadence_unknown",
           "tier",
           "config_problem",
+          "config_deprecations",
           "unfilled",
           "unavailable",
           "awaited",
@@ -25299,6 +25308,17 @@
             "type": "boolean",
             "title": "Asked",
             "default": false
+          },
+          "deprecated": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deprecated"
           }
         },
         "type": "object",
@@ -25306,7 +25326,8 @@
           "at",
           "address",
           "field_schema",
-          "asked"
+          "asked",
+          "deprecated"
         ],
         "title": "PlaceAddress"
       },

@@ -9,7 +9,7 @@ Annotations understood: `bool`, `int`, `float`, `str`, `None`, `Any`,
 `X | Y` / `Optional`, `Literal[...]`, an `Enum`, `list` / `Sequence` /
 `tuple` / `set` (`tuple[X, ...]` or fixed `tuple[X, Y]`), `dict` /
 `Mapping`, `os.PathLike` (a string), a `TypedDict`, a nested dataclass, and `Annotated[T, ...]`
-(its `SchemaMarker` metadata adds keywords -- a bound, `Description` text;
+(its `SchemaMarker` metadata adds keywords -- a bound, `Description` text, `Deprecated`;
 other metadata is ignored).
 A bare `Any` is exported as an untyped value (`x-naavik-untyped`). Any
 other annotation is refused with the field it is on: never guessed.
@@ -124,6 +124,34 @@ class Description(SchemaMarker):
 
     def __repr__(self) -> str:
         return f"Description({self.text!r})"
+
+
+#: Why a key is deprecated and what replaces it.
+DEPRECATION_KEYWORD = "x-naavik-deprecation"
+
+
+class Deprecated(SchemaMarker):
+    """`Annotated[int | None, Deprecated("use call_every")]`: the key still
+    works, and is on its way out. A config that writes it is told so, with
+    this text (`component_config_deprecations`), and never refused for it.
+    Exported as the standard `deprecated` keyword, the text as
+    `x-naavik-deprecation`: an editor offers the key only where it is already
+    written. It marks a key, so it goes outermost, on one with a default;
+    anywhere else is refused (`check_schema`)."""
+
+    def __init__(self, text: str) -> None:
+        if not isinstance(text, str) or not text.strip():
+            raise TypeError(f"Deprecated takes non-empty text saying what to do instead; got {text!r}")
+        self.text = text.strip()
+
+    def keywords(self) -> dict[str, Any]:
+        return {"deprecated": True, DEPRECATION_KEYWORD: self.text}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return f"Deprecated({self.text!r})"
 
 
 #: Says a string names code the framework imports (a dotted path, or a

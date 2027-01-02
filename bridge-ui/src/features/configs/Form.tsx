@@ -169,6 +169,20 @@ function FieldHelp({ text, id }: { text?: string; id?: string }) {
   return text ? <Text size="xs" c="dimmed" id={id}>{text}</Text> : null;
 }
 
+/** A deprecated key that is set, as a field: what to do instead above it, both within an edge that says whose it is. */
+function DeprecatedField({ address, text, children }: { address: string; text?: string; children: ReactNode }) {
+  return (
+    <Stack gap={2} pl={8} role="group" aria-label={`${address} is deprecated`}
+      style={{ borderLeft: "3px solid var(--mantine-color-orange-6)" }}>
+      <Group gap={6} wrap="nowrap" align="flex-start">
+        <Badge size="xs" color="orange" variant="light" tt="none" style={{ flex: "none" }}>deprecated</Badge>
+        {text && <Text size="xs">{text}</Text>}
+      </Group>
+      {children}
+    </Stack>
+  );
+}
+
 /** Leaves the value at `address` to whoever launches the session (`ASK_AT_LAUNCH`). */
 export function AskAtLaunch({ address, onAsk }: { address: string; onAsk: () => void }) {
   return (
@@ -632,13 +646,26 @@ function ItemAdder({ props, path, next, onAdd }: { props: FormProps; path: Path;
   );
 }
 
-function Field({ props, path, node, bare = false, switched = false }: {
+interface FieldProps {
   props: FormProps; path: Path; node: ConfigNode;
   /** Without its name and controls (a list's item, a kind already switched to). */
   bare?: boolean;
   /** Its kind chosen already: no switch between the kinds it may be. */
   switched?: boolean;
-}) {
+}
+
+/** A field that is set, as the kind of value it is (`FieldOfKind`), and said to be deprecated where its key is. */
+function Field(field: FieldProps) {
+  const schema = field.bare ? undefined : schemaFor(field.props, field.path, false);
+  if (!schema?.deprecated) return <FieldOfKind {...field} />;
+  return (
+    <DeprecatedField address={addressOf(field.path)} text={schema["x-naavik-deprecation"]}>
+      <FieldOfKind {...field} />
+    </DeprecatedField>
+  );
+}
+
+function FieldOfKind({ props, path, node, bare = false, switched = false }: FieldProps) {
   const [yamlAt, setYamlAt] = useState<string | null>(null);
   if (!addressable(path)) {
     return (
@@ -779,11 +806,12 @@ function UnsetField({ props, path, field, required, focus = false }: {
 }
 
 /** The schema's fields not set in `node`: the required ones and those with a
- * default as fields (`UnsetField`); the other optional ones offered to add. */
+ * default as fields (`UnsetField`); the other optional ones offered to add. A
+ * deprecated one is left out: nobody should start to write it. */
 function Unset({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
   const schema = schemaFor(props, path);
   const keys = node.kind === "mapping" ? new Set(node.entries.map((entry) => entry.key)) : new Set<string>();
-  const missing = Object.entries(schema?.properties ?? {}).filter(([key]) => !keys.has(key));
+  const missing = Object.entries(schema?.properties ?? {}).filter(([key, field]) => !keys.has(key) && !field.deprecated);
   const required = new Set(schema?.required ?? []);
   const shown = missing.filter(([key, field]) => required.has(key) || field.default !== undefined)
     .sort(([a], [b]) => Number(required.has(b)) - Number(required.has(a)));

@@ -7,6 +7,7 @@
 import { ActionIcon, Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 
+import type { Model } from "../../api/models";
 import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
 import { isCheckpointField } from "../checkpoints/references";
 import type { Schema } from "../configs/session";
@@ -27,19 +28,21 @@ export function Problems({ problems }: { problems: Problem[] }) {
 
 /** An address picked from the session's places (the row's own kept as an
  * option when the session has no such place: the preview says why). */
-function AddressPicker({ places, address, label, onPick }: {
+function AddressPicker({ places, address, label, deprecations, onPick }: {
   places: MissionAddress[];
   address: MissionAddress | null;
   label: string;
+  deprecations: PlaceKinds["deprecations"];
   onPick: (address: MissionAddress) => void;
 }) {
   const options = useMemo(() => {
-    const listed = places.map((place) => ({ value: addressKey(place), label: addressLabel(place) }));
+    const listed = places.map((place) => ({ value: addressKey(place),
+      label: `${addressLabel(place)}${deprecations.has(addressKey(place)) ? " (deprecated)" : ""}` }));
     if (address && !listed.some((option) => option.value === addressKey(address))) {
       listed.unshift({ value: addressKey(address), label: addressLabel(address) });
     }
     return listed;
-  }, [places, address]);
+  }, [places, address, deprecations]);
   const byKey = useMemo(() => new Map([...places, ...(address ? [address] : [])].map((place) => [addressKey(place), place])), [places, address]);
   return (
     <Select
@@ -65,6 +68,23 @@ export interface PlaceKinds {
   campaign: string | null;
   /** The places the session file leaves to its launch (`ask_at_launch`): each recipe gives them. */
   asked: MissionAddress[];
+  /** What to do instead of each place whose key is deprecated, by `addressKey`. */
+  deprecations: Map<string, string>;
+}
+
+/** What `places` hold (a session's, as the bridge lists them). */
+export function placeKinds(places: Model<"PlaceAddress">[], campaign: string | null): PlaceKinds {
+  const keyed = <T,>(of: (place: Model<"PlaceAddress">) => T | null | undefined) =>
+    new Map(places.flatMap((place) => {
+      const found = of(place);
+      return found ? [[addressKey(place.address), found] as const] : [];
+    }));
+  return {
+    campaign,
+    schemas: keyed((place) => place.field_schema as Schema | null),
+    deprecations: keyed((place) => place.deprecated),
+    asked: places.filter((place) => place.asked).map((place) => place.address),
+  };
 }
 
 /** A row's value (a vary row's values) as typed; a checkpoint place's chosen too (`ChooseCheckpoint`: a vary
@@ -125,12 +145,15 @@ export function Rows({ job, index, field, rows, places, kinds, problems, change,
         // Keyed by place and count: a row removed remounts those after it,
         // so a typed value never stays on another row.
         const name = `${at}:${rows.length}`;
+        const address = addressOfRow(row);
+        const deprecation = address && kinds.deprecations.get(addressKey(address));
         return (
           <Stack key={name} gap={2}>
             <Group gap="xs" wrap="nowrap">
               <AddressPicker
                 places={places}
-                address={addressOfRow(row)}
+                address={address}
+                deprecations={kinds.deprecations}
                 label={`${what} ${at + 1}${of}: address`}
                 onPick={(address) => change((mission) => withRowAddress(mission, job, index, field, at, address))}
               />
@@ -148,6 +171,7 @@ export function Rows({ job, index, field, rows, places, kinds, problems, change,
               </ActionIcon>
             </Group>
             {field === "overrides" && typeof row.value === "string" && <ReferenceNote text={row.value} />}
+            {deprecation && <Text size="xs" c="orange">deprecated: {deprecation}</Text>}
             <Problems problems={problemsAt(problems, rowPlace(job, index, field, at), true)} />
           </Stack>
         );

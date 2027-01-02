@@ -166,8 +166,8 @@ const DRAFT: Mission = {
 const ADDRESSES: Model<"SessionAddresses"> = {
   path: BASE,
   places: [
-    { at: ["session_config", "rng_seed"], address: { component: null, path: ["session_config", "rng_seed"] }, field_schema: { type: "integer" }, asked: false },
-    { at: AT, address: { component: null, path: AT }, field_schema: CHECKPOINT as Record<string, unknown>, asked: false },
+    { at: ["session_config", "rng_seed"], address: { component: null, path: ["session_config", "rng_seed"] }, field_schema: { type: "integer" }, asked: false, deprecated: null },
+    { at: AT, address: { component: null, path: AT }, field_schema: CHECKPOINT as Record<string, unknown>, asked: false, deprecated: null },
   ],
 };
 

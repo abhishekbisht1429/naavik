@@ -433,7 +433,8 @@ apply yet, a value still to be filled in, say):
   stands: a green tick when nothing is wrong, a neutral mark when what is left can
   only be checked at launch (an import whose checkpoint a launch gives), a
   warning sign when there are
-  only warnings (a checkpoint import whose checkpoint is not there yet), an
+  only warnings (a checkpoint import whose checkpoint is not there yet, a
+  [deprecated key](component-model.md#deprecated-keys) the session writes), an
   error sign when anything stops the launch (every red component, the session
   settings', and the edit's own: one that cannot be drawn yet, drawn as it last
   could be, or that its check refuses). Clicked, it folds open the list of

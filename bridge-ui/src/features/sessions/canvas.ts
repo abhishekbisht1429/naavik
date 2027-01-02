@@ -109,6 +109,8 @@ export interface CanvasNode {
   defaultConfig?: Record<string, unknown>;
   /** What is wrong with it (its values refused, a value that does not apply): drawn red. */
   problems?: string[];
+  /** The deprecated keys its config writes, each with what to do instead: nothing is wrong with it yet. */
+  deprecations?: string[];
   x: number;
   y: number;
   width: number;
@@ -210,9 +212,9 @@ export function boxWidth(label: string, component?: string): number {
   return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(text) + BOX_SIDES));
 }
 
-function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group" | "role" | "pins">): number {
+function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "deprecations" | "group" | "role" | "pins">): number {
   const subtitle = node.component && node.component !== node.label ? 16 : 0;
-  const chips = node.group || node.changed > 0 || node.keysUnknown ? 22 : 0;
+  const chips = node.group || node.changed > 0 || node.keysUnknown || node.deprecations ? 22 : 0;
   // A role's title line and its selector; pins along a top want a little room under them.
   const role = node.role ? 46 : 0;
   const pins = node.pins ? 6 : 0;
@@ -303,7 +305,7 @@ export const undrawnImports = (graph: { import_previews?: ImportPreview[] } | un
 type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported"> & {
   import_previews: ImportPreview[];
   nodes: (Pick<ExecutionGraph["nodes"][number], "name" | "component" | "category"> &
-    Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "unplaced" | "tier" | "default_config" | "imported_config" | "reads" | "writes">>)[];
+    Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "config_deprecations" | "unplaced" | "tier" | "default_config" | "imported_config" | "reads" | "writes">>)[];
 };
 
 export interface ImportWire {
@@ -433,6 +435,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       component: node?.component ?? (namedBy(preview).includes(name) ? name.split("#")[0] : undefined),
       checkpointImport: preview,
       keysUnknown: node?.keys_unknown,
+      deprecations: node?.config_deprecations?.length ? node.config_deprecations : undefined,
       orderUnknown: node?.unplaced,
       tier: node?.tier ?? null,
       role: roleOf?.get(name),

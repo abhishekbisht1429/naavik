@@ -1051,7 +1051,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     if (planned.error && !planned.error.problems.length) ofTheEdit(`Could not check this edit: ${issueSummary(planned.error.message)}`, planned.error.message);
   }
   for (const node of plannedGraph?.nodes ?? []) {
-    for (const message of node.unavailable ?? []) {
+    for (const message of [...(node.unavailable ?? []), ...(node.config_deprecations ?? [])]) {
       issues.push({ severity: "warning", subject: fixName(node.name), message, onOpen: () => openInstance(node.name) });
     }
   }

@@ -17,7 +17,7 @@ afterEach(cleanup);
 const FILE = "configs/analysis.yaml";
 const DEFAULTS = { warnings: [], host: "box", host_from: "project", scheduler: "host", code_from: "commit", gpus: 1, walltime: null, cpus: 4, memory: null, gpu_pool: "all", refused: null };
 const place = (at: string[], asked: boolean, schema: Record<string, unknown> | null): Model<"PlaceAddress"> =>
-  ({ at, address: { component: null, path: at }, field_schema: schema, asked });
+  ({ at, address: { component: null, path: at }, field_schema: schema, asked, deprecated: null });
 /** The analysis session's places; it asks its batch size at launch. */
 const ADDRESSES: Model<"SessionAddresses"> = { path: FILE, places: [
   place(["session_config", "rng_seed"], false, { type: "integer" }),

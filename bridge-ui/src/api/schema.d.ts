@@ -5436,6 +5436,11 @@ export interface components {
             /** Config Problem */
             config_problem: string | null;
             /**
+             * Config Deprecations
+             * @default []
+             */
+            config_deprecations: string[];
+            /**
              * Unfilled
              * @default []
              */
@@ -8117,6 +8122,8 @@ export interface components {
              * @default false
              */
             asked: boolean;
+            /** Deprecated */
+            deprecated: string | null;
         };
         /**
          * PlacedChangeView

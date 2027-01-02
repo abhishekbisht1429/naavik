@@ -107,7 +107,8 @@ def test_render_and_launch_refuse_before_anything_is_staged(tmp_path, here, caps
 def test_what_cannot_be_checked_is_said_once(tmp_path, here, capsys):
     config = dict(session(), import_components={"model": {"checkpoint": str(tmp_path / "missing")}})
     assert validate(project(tmp_path, config, resources=BUILTIN_RESOURCES), here) == 0
-    notes = [line for line in capsys.readouterr().out.splitlines() if line.startswith("note: ")]
+    notes = [line for line in capsys.readouterr().out.splitlines()
+             if line.startswith("note: ") and ": not checked: " in line]
     assert notes == ["note: cpu/c0/000: not checked: import_components.model: its checkpoint is not in this "
                      f"repository ({tmp_path / 'missing'}); what it brings is checked when the session is built"]
 
@@ -262,5 +263,6 @@ def test_a_note_common_to_many_tasks_is_said_once(tmp_path, here, capsys):
     (root / "batch.yaml").write_text(yaml.safe_dump(data))
     commit(root, "three tasks")
     assert validate(root, here) == 0
-    notes = [line for line in capsys.readouterr().out.splitlines() if line.startswith("note: ")]
+    notes = [line for line in capsys.readouterr().out.splitlines()
+             if line.startswith("note: ") and ": not checked: " in line]
     assert len(notes) == 1 and notes[0].startswith("note: cpu/c0/000: not checked:")

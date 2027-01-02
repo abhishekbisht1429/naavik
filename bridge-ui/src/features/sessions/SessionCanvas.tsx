@@ -410,6 +410,11 @@ function Chips({ node }: { node: CanvasNode }) {
           needs fixing
         </Badge>
       )}
+      {node.deprecations && (
+        <Badge size="xs" variant="light" color="orange" tt="none" title={node.deprecations.join("\n")}>
+          deprecated setting{node.deprecations.length === 1 ? "" : "s"}
+        </Badge>
+      )}
       {node.changed > 0 && (
         <Badge size="xs" variant="filled" color="orange">
           {node.changed} changed
