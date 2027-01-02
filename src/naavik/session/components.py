@@ -256,6 +256,25 @@ class PlannedComponent:
 
         return self.component_class.config_schema is not None and next(asked_in(self.config), None) is not None
 
+    @property
+    def missing_methods(self) -> tuple[str, ...]:
+        """The methods its class must define and does not: it cannot be
+        constructed without them."""
+        return tuple(sorted(getattr(self.component_class, "__abstractmethods__", ())))
+
+    def _instance(self) -> Component:
+        """An instance with its name stamped and nothing else done. Of a
+        class with methods missing too, which Python makes none of: of a
+        subclass that differs only in that."""
+        component_class = self.component_class
+        if self.missing_methods:
+            component_class = type(component_class)(component_class.__name__, (component_class,), {
+                "__module__": component_class.__module__, "__doc__": component_class.__doc__})
+            component_class.__abstractmethods__ = frozenset()
+        instance = component_class.__new__(component_class)
+        instance._stamp_identity(self.name)
+        return instance
+
     def unconstructed_instance(self) -> Component:
         """An instance of the component as planned with its constructor not
         run: its name stamped and its config parsed (`config_schema`), as
@@ -263,8 +282,7 @@ class PlannedComponent:
         its context keys -- can be asked without building anything. What a
         constructor sets is not there (its prerequisites, a `call_every`
         set from config). Raises what parsing the config raises."""
-        instance = self.component_class.__new__(self.component_class)
-        instance._stamp_identity(self.name)
+        instance = self._instance()
         instance._parse_config_schema(self.config)
         return instance
 
@@ -273,8 +291,7 @@ class PlannedComponent:
         be: the instance of a component whose config its schema refuses, or
         that `asks`, so where it goes can still be asked. It has no
         ``self.cfg``; its context keys are worked out from what can be read."""
-        instance = self.component_class.__new__(self.component_class)
-        instance._stamp_identity(self.name)
+        instance = self._instance()
         instance._read_config_as_far(self.config)
         return instance
 

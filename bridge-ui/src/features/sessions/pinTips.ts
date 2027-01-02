@@ -37,7 +37,7 @@ export function outputTip(name: string, category: Category | undefined): PinTip 
 export function keyTip(pin: { writes: boolean; keys: string[]; with?: string; missing?: boolean }): PinTip {
   const other = pin.with
     ? `${pin.writes ? "read by" : "written by"} ${pin.with}`
-    : pin.missing ? "nothing writes it" : pin.writes ? "nothing reads it" : null;
+    : pin.missing ? "nothing writes it" : pin.writes ? "nothing reads it" : "what writes it is not known yet";
   return { title: `${pin.writes ? "Writes" : "Reads"} ${pin.keys.join(", ")}`, lines: other ? [other] : [] };
 }
 

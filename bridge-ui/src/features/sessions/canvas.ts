@@ -103,8 +103,8 @@ export interface CanvasNode {
   /** How tall a hook frame's before tab is (`FRAME_HEAD` when none). */
   head?: number;
   /** Its key pins, where they are in it: the keys it writes (`writes`) to the readers of just those (`with`), or reads
-   * from one writer; with no `with`, the keys it writes that nothing reads, or (`missing`) a key it
-   * reads that nothing writes. */
+   * from one writer; with no `with`, the keys it writes that nothing reads, or a key it reads that
+   * nothing writes (`missing`), or that a component whose keys are not known may write. */
   keyPins?: { x: number; y: number; writes: boolean; keys: string[]; with?: string; missing?: boolean }[];
   /** A default instance the session does not write: the values it gets
    * (its entry, once written, starts from them). */
@@ -823,6 +823,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   const writtenKeys = (name: string) => [...new Set((byName.get(name)?.writes ?? []).map((item) => item.key))];
   const unwritten = (name: string) => readKeys(name).filter((key) => !(reaching.get(name) ?? []).some((line) => line.keys.includes(key)));
   const unread = (name: string) => writtenKeys(name).filter((key) => !(leaving.get(name) ?? []).some((line) => line.keys.includes(key)));
+  const allKnown = !graph.nodes.some((node) => node.keys_unknown);
   const start = new Map<KeyLine, Point[]>();
   const finish = new Map<KeyLine, Point[]>();
   for (const name of inIteration) {
@@ -846,7 +847,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       finish.set(line, [{ x: pin.x, y: pin.y - KEY_LEVEL * (into.length - at), anchor: name }, pin]);
       addPin(name, { x: pin.x - box.x, y: pin.y - box.y, writes: false, keys: line.keys, with: line.writer });
     });
-    missing.forEach((key, at) => addPin(name, { x: inXs[into.length + at]! - box.x, y: readY(name) - box.y, writes: false, keys: [key], missing: true }));
+    missing.forEach((key, at) => addPin(name, { x: inXs[into.length + at]! - box.x, y: readY(name) - box.y, writes: false, keys: [key], ...(allKnown ? { missing: true } : {}) }));
   }
   const iteration = wrappers[0]?.id;
   for (const line of lines) {

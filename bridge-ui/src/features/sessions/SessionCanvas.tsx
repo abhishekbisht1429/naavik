@@ -420,7 +420,7 @@ function Chips({ node }: { node: CanvasNode }) {
           {node.changed} changed
         </Badge>
       )}
-      {node.codeDeprecations && (
+      {node.codeDeprecations && !node.keysUnknown && (
         <Badge size="xs" variant="light" color="orange" tt="none" title={node.codeDeprecations.join("\n")}>
           deprecated code
         </Badge>

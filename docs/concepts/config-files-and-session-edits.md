@@ -356,7 +356,8 @@ Every relation is drawn between **pins**:
   key it passes: straight across the gap between steps next to each other,
   else down a track of its own right of the steps. Pointing at a line names
   its keys; clicking it lists them all. A key read that nothing writes is a
-  red pin; keys written that nothing reads, a pin with no line.
+  red pin (not red while the keys of some component are not known: it may write
+  it); keys written that nothing reads, a pin with no line.
 - **Brings along** (`@activates`): drawn while one end is pointed at.
 
 Pointing at any node or line makes its lines glow and fades the rest. Every

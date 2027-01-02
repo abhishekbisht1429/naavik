@@ -439,3 +439,16 @@ def test_a_hooks_keys_come_from_its_settings_too(tmp_path):
     with TrainingSession(_config(tmp_path, kf_watch={"key": "prediction"})) as session:
         next(session)
     assert ran == [20, ("watched", 2)]
+
+
+@pytest.mark.parametrize("loss", [{}, {"weight": ASKED}])
+def test_a_class_with_methods_missing_is_placed_and_refused_saying_which(tmp_path, loss):
+    step("kf_loss")(reads("prediction")(writes("loss")(configuration_schema(LossConfig)(type(Step)("Unfinished", (Step,), {})))))
+    config = _config(tmp_path, loss)
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert _order(graph) == IN_ORDER
+    (problem,) = check_session_config(config).problems
+    assert problem == graph.node("kf_loss").config_problem
+    assert "Unfinished does not define run()" in problem
+    with pytest.raises(TypeError):
+        plan_execution_graph(config)

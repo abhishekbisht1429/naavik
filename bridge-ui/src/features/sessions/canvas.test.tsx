@@ -16,6 +16,7 @@ import { routeTree } from "../../app/router";
 import { drawnBefore, keysSummary } from "./SessionCanvas";
 import { nodeOf } from "../configs/session";
 import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, headOf, RIBBON_TITLE, RUN_ORDER, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
+import { keyTip } from "./pinTips";
 import { crossings, overlaps, type Point, LINE_GAP, routeAfter, sharedLength } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
@@ -446,6 +447,14 @@ describe("the canvas laid out", () => {
       expect(at.get("update")!.keyPins).toContainEqual(expect.objectContaining({ writes: false, keys: ["ghost"], missing: true }));
       expect(at.get("attend")!.keyPins).toContainEqual(expect.objectContaining({ writes: true, keys: ["attention"] }));
       expect(lines.some((item) => item.keys!.includes("ghost") || item.keys!.includes("attention"))).toBe(false);
+    });
+
+    it("does not say that nothing writes a key while what a component writes is not known", () => {
+      const nodes = lane.nodes.map((item) => (item.name === "loss" ? { ...item, keys_unknown: "its keys need a setting" } : item));
+      const pins = canvasLayout({ ...input, graph: { ...lane, nodes } as never }).nodes.find((item) => item.id === "update")!.keyPins!;
+      const ghost = pins.find((pin) => pin.keys.includes("ghost"))!;
+      expect(ghost.missing).toBeUndefined();
+      expect(keyTip(ghost).lines).toEqual(["what writes it is not known yet"]);
     });
 
     it("makes a gap between steps as tall as the lines leaving and reaching there need", () => {

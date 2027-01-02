@@ -98,6 +98,7 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
                             for problem in component_config_problems(planned.component_class, planned.config)]
     result.notes += [f"{name}.{deprecation}" for name, found in _config_deprecations(components, plan, gaps).items()
                      for deprecation in found]
+    result.problems += [problem for planned in plan.components if (problem := _class_problem(planned))]
     result.problems += _batch_split_problems(plan.components)
     _check_order(result, kind, session_class, settings, components, plan, gaps)
     return result
@@ -121,8 +122,9 @@ def _check_order(result: ConfigCheck, kind: str, session_class, settings, compon
 
 
 def _planned_instances(components, plan) -> tuple[list, dict[str, Exception]]:
-    """The session's components, none constructed, and why each whose config
-    is refused is (it is read as far as it can be, as is one that asks)."""
+    """The session's components, none constructed, and why each that could
+    not be is refused: its config (read as far as it can be, as is one that
+    asks), or its class."""
     from naavik.components.config_schema import component_config_problems
 
     instances, refused = list(components.components.values()), {}
@@ -131,13 +133,23 @@ def _planned_instances(components, plan) -> tuple[list, dict[str, Exception]]:
             instances.append(planned.unparsed_instance())
             if found := component_config_problems(planned.component_class, planned.config):
                 refused[planned.name] = ValueError(found[0])
-            continue
-        try:
-            instances.append(planned.unconstructed_instance())
-        except (TypeError, ValueError) as error:       # its config, as parsing says
-            instances.append(planned.unparsed_instance())
-            refused[planned.name] = error
+        else:
+            try:
+                instances.append(planned.unconstructed_instance())
+            except (TypeError, ValueError) as error:       # its config, as parsing says
+                instances.append(planned.unparsed_instance())
+                refused[planned.name] = error
+        if planned.name not in refused and (problem := _class_problem(planned)):
+            refused[planned.name] = TypeError(problem)
     return instances, refused
+
+
+def _class_problem(planned) -> str | None:
+    """Why a planned component's class can make no component; None: it can."""
+    if not planned.missing_methods:
+        return None
+    return (f"'{planned.name}' cannot be built: its class {planned.component_class.__name__} does not define "
+            f"{', '.join(f'{name}()' for name in planned.missing_methods)}")
 
 
 def _planned_graph(kind: str, session_class, settings, components, plan, instances, gaps, *, keep: bool):
