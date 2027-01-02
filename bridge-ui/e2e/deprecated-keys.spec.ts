@@ -33,14 +33,33 @@ test("a deprecated key is marked where it is written, and gone once removed", as
   const card = page.getByRole("dialog");
   const old = card.getByRole("group", { name: "recorder.log_every is deprecated" });
   await expect(old.getByText("use call_every")).toBeVisible();
-  // One it does not write is not there at all.
-  await expect(card.getByText("prefix")).toHaveCount(0);
+  // One it does not write is not offered: a folded line tells of it.
+  const unused = card.getByRole("group", { name: "Deprecated settings not used here" });
+  await expect(unused).toBeHidden();
+  await card.getByText("1 deprecated setting, not used here").click();
+  await expect(unused).toContainText("prefix: lines have no prefix any more");
   if (shot("-card")) await page.screenshot({ path: shot("-card") });
   await old.getByRole("button", { name: "remove recorder.log_every" }).click();
   await expect(old).toHaveCount(0);
   await card.getByRole("button", { name: "remove recorder.section.every" }).click();
   await expect(card.getByText("deprecated", { exact: true })).toHaveCount(0);
-  await expect(card.getByText("log_every")).toHaveCount(0);
+  await expect(card.getByLabel("recorder.log_every", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("2 deprecated settings, not used here")).toBeVisible();
+  if (shot("-unused")) await card.getByText("2 deprecated settings, not used here").scrollIntoViewIfNeeded();
+  if (shot("-unused")) await page.screenshot({ path: shot("-unused") });
   await expect(page.getByLabel("Errors and warnings: no errors or warnings")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("deprecated settings", { exact: true })).toHaveCount(0);
+});
+
+test("one a checkpoint recorded is marked on the component imported from it", async ({ page }) => {
+  await page.goto(address);
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await page.goto(new URL("/sessions/importing.yaml", address).toString());
+  await expect(page.getByText("deprecated setting", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Errors and warnings: 1 warning" }).click();
+  await expect(page.getByText("log_every is deprecated: use call_every")).toBeVisible();
+  await page.getByLabel("Open recorder#imported", { exact: true }).click();
+  const saved = page.getByRole("dialog").getByRole("group", { name: "Deprecated settings it was saved with" });
+  await expect(saved).toContainText("log_every is deprecated: use call_every");
+  if (shot("-imported")) await page.screenshot({ path: shot("-imported") });
 });

@@ -318,9 +318,11 @@ class RecorderConfig:
   A key left out says nothing.
 - It is never an error. `naavik validate` and a launch's preview list it as a note.
 - In the control room, a session's form offers the key only where it is
-  already written, and marks it there; the canvas marks the component
-  *deprecated setting* and lists it as a warning; a mission's list of places
-  names it *(deprecated)*.
+  already written, and marks it there; a folded line under the form tells of
+  the ones not used. The canvas marks the component *deprecated setting* and
+  lists it as a warning; a mission's list of places names it *(deprecated)*.
+- A component imported from a checkpoint is told of the same way, by the config
+  the checkpoint recorded, when that can be read.
 - The schema exports it as the standard `deprecated: true`, the text as
   `x-naavik-deprecation`.
 - The value is not copied to the key that replaces it: do that in

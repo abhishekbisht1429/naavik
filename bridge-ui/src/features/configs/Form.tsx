@@ -61,6 +61,7 @@ import {
   withOverrides,
   yamlOf,
 } from "./session";
+import { UnusedDeprecated } from "./UnusedDeprecated";
 import { DependencyWiring, RoleWiring } from "./Wiring";
 
 export interface FormProps {
@@ -807,7 +808,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
 
 /** The schema's fields not set in `node`: the required ones and those with a
  * default as fields (`UnsetField`); the other optional ones offered to add. A
- * deprecated one is left out: nobody should start to write it. */
+ * deprecated one is left out: nobody should start to write it (`UnusedDeprecated` tells of it). */
 function Unset({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
   const schema = schemaFor(props, path);
   const keys = node.kind === "mapping" ? new Set(node.entries.map((entry) => entry.key)) : new Set<string>();
@@ -991,6 +992,10 @@ export function Form(props: FormProps) {
   // The whole entry edited as YAML (a component with no declared fields), by its address.
   const [yamlAt, setYamlAt] = useState<string | null>(null);
   const asYaml = untyped && node !== undefined && yamlAt === addressOf(path);
+  const fields = node?.kind === "mapping" && format !== "yaml" && format !== "list" ? node
+    // An entry written empty (`optimizer:`): its fields are set under it.
+    : node?.kind === "scalar" && node.tag === "null" && isComponentEntry(props, path) ? { kind: "mapping" as const, entries: [] }
+      : undefined;
   return (
     <Stack aria-label="Form">
       <Breadcrumbs separator="›">{crumbs}</Breadcrumbs>
@@ -1005,11 +1010,11 @@ export function Form(props: FormProps) {
         <Text size="sm" c="dimmed">
           {path.join(".")} is not in the session (removed by the edit?)
         </Text>
-      ) : node.kind === "mapping" && format !== "yaml" && format !== "list" ? (
-        <Fields props={props} path={path} node={node} />
-      ) : node.kind === "scalar" && node.tag === "null" && isComponentEntry(props, path) ? (
-        // An entry written empty (`optimizer:`): its fields are set under it.
-        <Fields props={props} path={path} node={{ kind: "mapping", entries: [] }} />
+      ) : fields ? (
+        <>
+          <Fields props={props} path={path} node={fields} />
+          <UnusedDeprecated schema={schemaFor(props, path)} set={(key) => fields.entries.some((item) => item.key === key)} />
+        </>
       ) : (
         <Field props={props} path={path} node={node} />
       )}

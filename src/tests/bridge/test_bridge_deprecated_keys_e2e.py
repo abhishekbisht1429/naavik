@@ -3,7 +3,10 @@ in a browser, where it is marked and removed."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
+import torch
 
 pytest.importorskip("fastapi")
 
@@ -51,6 +54,27 @@ def old_session(bridge_repository):
     return bridge_repository
 
 
+@pytest.fixture
+def importing_session(old_session):
+    """A session importing a recorder that was saved with the key."""
+    recorded = {"component_type": "Resource", "dependencies": {}}
+    run = old_session / "runs" / "one"
+    run.mkdir(parents=True)
+    (run / "manifest.json").write_text(json.dumps({"format_version": 1, "components": {"recorder": recorded}}))
+    torch.save({"components": {"recorder": {**recorded, "init_args": {"args": ({"log_every": 5},), "kwargs": {}}}}},
+               run / "session.pt")
+    (old_session / "importing.yaml").write_text(
+        "session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+        "components_package: old_components}\nimport_components: {recorder: {checkpoint: runs/one}}\n")
+    return old_session
+
+
+def test_the_bridge_says_it_of_an_imported_component(importing_session, api):
+    graph = api.get("/api/v1/sessions/importing.yaml/execution-graph").json()
+    told = {node["name"]: node["config_deprecations"] for node in graph["nodes"] if node["config_deprecations"]}
+    assert told == {"recorder#imported": ["log_every is deprecated: use call_every"]}
+
+
 def test_the_bridge_says_which_written_keys_are_deprecated(old_session, api):
     places = {tuple(place["at"]): place["deprecated"]
               for place in api.get("/api/v1/session-addresses/old.yaml").json()["places"]}
@@ -66,7 +90,7 @@ def test_the_bridge_says_which_written_keys_are_deprecated(old_session, api):
 
 @in_a_browser[0]
 @in_a_browser[1]
-def test_a_deprecated_key_is_marked_and_removed_in_a_browser(old_session):
+def test_a_deprecated_key_is_marked_and_removed_in_a_browser(old_session, importing_session):
     run_flows(old_session, "deprecated-keys.spec.ts")
     saved = (old_session / "old.yaml").read_text()
     assert "call_every: 2" in saved and "log_every" not in saved and "every: 3" not in saved

@@ -56,7 +56,7 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     whose checkpoint is not readable here (on another machine, or chosen
     when the session starts) is a note, and so is each dependency on what it
     would bring: those are checked when the session is built."""
-    from naavik.components.config_schema import _message, component_config_deprecations, component_config_problems
+    from naavik.components.config_schema import _message, component_config_problems
     from naavik.session.ask_at_launch import ASK_AT_LAUNCH, asked_in, place_text
     from naavik.session.components import PlanningGaps
     from naavik.session.config import device_spelling_problem, unused_run_length, unused_run_length_note
@@ -80,7 +80,7 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
         device_problem = device_spelling_problem(settings["device"])
         if device_problem is not None:
             result.problems.append(device_problem)
-        _, plan, _ = _plan(config, kind, session_class, settings, gaps,
+        components, plan, _ = _plan(config, kind, session_class, settings, gaps,
                            None if gaps is None else (import_root or Path.cwd()))
     except Exception as error:      # what building would raise, first problem first
         result.problems.append(_message(error))
@@ -93,10 +93,23 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
             continue
         result.problems += [f"{planned.name}: {problem}"
                             for problem in component_config_problems(planned.component_class, planned.config)]
-        result.notes += [f"{planned.name}.{deprecation}"
-                         for deprecation in component_config_deprecations(planned.component_class, planned.config)]
+    result.notes += [f"{name}.{deprecation}" for name, found in _config_deprecations(components, plan, gaps).items()
+                     for deprecation in found]
     result.problems += _batch_split_problems(plan.components)
     return result
+
+
+def _config_deprecations(components, plan, gaps) -> dict[str, tuple[str, ...]]:
+    """The deprecated keys each component's config writes
+    (`component_config_deprecations`): a planned one's own, an imported
+    one's as its checkpoint recorded it (when that can be read)."""
+    from naavik.components.config_schema import component_config_deprecations
+
+    configs = [(planned.name, planned.component_class, planned.config) for planned in plan.components]
+    if gaps is not None:
+        configs += [(name, type(components.components[name]), config)
+                    for name, config in gaps.imported_configs.items() if name in components.components]
+    return {name: component_config_deprecations(component_class, config) for name, component_class, config in configs}
 
 
 def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
@@ -137,7 +150,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     name, like one asked at launch, is left to the launch, which is no
     problem (`ImportPreview.at_launch`)."""
     from naavik.components import Hook, Resource, Step, describe_execution_graph
-    from naavik.components.config_schema import component_config_deprecations, component_config_problems
+    from naavik.components.config_schema import component_config_problems
     from naavik.components.graph import GraphGaps
 
     from naavik.session.components import PlanningGaps
@@ -184,8 +197,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         planned=True,
         gaps=found,
     )
-    deprecated = {planned.name: component_config_deprecations(planned.component_class, planned.config)
-                  for planned in plan.components}
+    deprecated = _config_deprecations(components, plan, gaps)
     graph = replace(graph, nodes=tuple(replace(node, config_deprecations=deprecated.get(node.name, ()))
                                        for node in graph.nodes))
 

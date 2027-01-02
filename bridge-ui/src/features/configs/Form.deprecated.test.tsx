@@ -41,14 +41,19 @@ function show(values: Record<string, unknown>) {
 
 const marked = (address: string) => screen.getByRole("group", { name: `${address} is deprecated` });
 
-test("a deprecated key not written is not offered, the others are", () => {
+const unused = () => screen.queryByRole("group", { name: "Deprecated settings not used here", hidden: true });
+
+test("a deprecated key not written is not offered, the others are; a folded line tells of them", () => {
   show({});
   expect(screen.getByLabelText("recorder.call_every")).toBeTruthy();
   for (const key of ["number", "choice", "names", "kinds", "part", "untyped"]) {
     expect(screen.queryByLabelText(`recorder.${key}`)).toBeNull();
-    expect(screen.queryByText(key)).toBeNull();
     expect(screen.queryByText(`+ ${key}`)).toBeNull();
+    expect(within(unused()!).getByText(key)).toBeTruthy();
   }
+  const line = screen.getByText("6 deprecated settings, not used here");
+  expect(line.closest("details")!.open).toBe(false);
+  expect(within(unused()!).getAllByText(/: use call_every$/)).toHaveLength(6);
   expect(screen.queryByText("deprecated")).toBeNull();
 });
 
@@ -71,6 +76,16 @@ test("it is still changed and removed like any other, its own description kept",
   fireEvent.change(field.getByRole("textbox", { name: "recorder.number" }), { target: { value: "6" } });
   expect(onOverride).toHaveBeenCalledWith({ path: "recorder.number", value: { text: "6", tag: "int" } });
   expect(field.getByRole("button", { name: /remove recorder\.number/i })).toBeTruthy();
+});
+
+test("the folded line leaves out the ones that are written, and goes when none is left", () => {
+  show({ number: 5, choice: "b", names: ["x"], kinds: "x", part: {} });
+  expect(screen.getByText("1 deprecated setting, not used here")).toBeTruthy();
+  expect(within(unused()!).getByText("untyped")).toBeTruthy();
+  expect(within(unused()!).queryByText("number")).toBeNull();
+  cleanup();
+  show({ number: 5, choice: "b", names: ["x"], kinds: "x", part: {}, untyped: 1 });
+  expect(screen.queryByText(/not used here/)).toBeNull();
 });
 
 test("one inside a list's item says it there, and is not offered in an item without it", () => {

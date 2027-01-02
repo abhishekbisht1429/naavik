@@ -278,7 +278,7 @@ function ComponentDialog({
                 catalog={registered} onName={onNameImport} />
             )}
             {node.importedConfig !== undefined && (
-              <ImportedConfig config={node.importedConfig} schema={node.component ? catalog.schemaOf(node.component) : undefined} />
+              <ImportedConfig config={node.importedConfig} deprecations={node.deprecations} schema={node.component ? catalog.schemaOf(node.component) : undefined} />
             )}
             {recordedPins.length > 0 && (
               <List size="sm" aria-label="Recorded dependencies">

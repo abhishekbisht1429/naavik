@@ -15,6 +15,7 @@ from naavik.components import (
     configuration_schema,
     resource,
 )
+from naavik.components.builtin.checkpointing import Checkpointer
 from naavik.components.builtin.distributed import DDPConfig, DDPResource
 from naavik.components.execution_graph import ExecutionGraph
 from naavik.components.json_schema import Deprecated, Description, Minimum, json_schema
@@ -151,6 +152,22 @@ def test_a_planned_graph_says_it_of_the_component(tmp_path, registered, keep_inv
     assert graph.node("dk_recorder").config_problem is None
     assert all(node.config_deprecations == () for node in graph.nodes if node.name != "dk_recorder")
     assert ExecutionGraph.from_json(json.loads(json.dumps(graph.as_json()))) == graph
+
+
+def test_an_imported_component_is_told_of_as_its_checkpoint_recorded_it(tmp_path, registered):
+    section = {"name": "a", "every": 2}
+    source = build_session(tmp_path / "source", {"dk_recorder": {"log_every": 2, "section": section}})
+    checkpoint = Checkpointer.save_checkpoint(source, tmp_path / "checkpoint")
+    config = {**make_config(tmp_path), "import_components": {"dk_recorder": {"checkpoint": str(checkpoint)}}}
+    told = (OLD, "section.every is deprecated: use call_every")
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+    imported = graph.node("dk_recorder#imported")
+    assert imported.imported_config == {"log_every": 2, "section": section}
+    assert imported.config_deprecations == told
+    check = check_session_config(config, import_root=tmp_path)
+    assert check.ok
+    assert [note for note in check.notes if "is deprecated" in note] == [f"dk_recorder#imported.{one}" for one in told]
 
 
 def test_the_exported_schema_marks_the_key():

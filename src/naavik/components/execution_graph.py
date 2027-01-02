@@ -79,8 +79,9 @@ class ExecutionNode:
     cadence_unknown: bool = False
     tier: str | None = None
     config_problem: str | None = None
-    #: Each deprecated key its config writes, and what to do instead
-    #: (planned; `component_config_deprecations`): nothing is wrong with it yet.
+    #: Each deprecated key its config writes (an imported one's: its
+    #: `imported_config`), and what to do instead (planned;
+    #: `component_config_deprecations`): nothing is wrong with it yet.
     config_deprecations: tuple[str, ...] = ()
     #: Why each dependency nothing fills is not (planned keeping invalid
     #: components: left out of the plan); empty when every one is filled.
